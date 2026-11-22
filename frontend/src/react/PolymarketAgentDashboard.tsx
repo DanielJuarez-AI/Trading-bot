@@ -1,10 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type {
-  AgentPortfolioState,
-  DecisionRecord,
-  ErrorScenarioResult,
-  StrategyMetrics,
-} from './types';
+import type { AgentPortfolioState, DecisionRecord } from './types';
 
 export const PolymarketAgentDashboard: React.FC = () => {
   const [agentState, setAgentState] = useState<AgentPortfolioState | null>(null);
@@ -12,12 +7,7 @@ export const PolymarketAgentDashboard: React.FC = () => {
   const [latestCycle, setLatestCycle] = useState<any>(null);
   const [llmConfig, setLlmConfig] = useState<any>(null);
   const [riskConfig, setRiskConfig] = useState<any>(null);
-  const [comparison, setComparison] = useState<any>(null);
   const [liveDecisions, setLiveDecisions] = useState<DecisionRecord[]>([]);
-  const [replayDecisions, setReplayDecisions] = useState<DecisionRecord[]>([]);
-  const [errorLogs, setErrorLogs] = useState<any[]>([]);
-  const [errorSuite, setErrorSuite] = useState<ErrorScenarioResult[]>([]);
-  const [decisionTab, setDecisionTab] = useState<'REPLAY' | 'LIVE'>('REPLAY');
   const [bannerMsg, setBannerMsg] = useState<string>('');
 
   const fetchAgentDashboard = async () => {
@@ -29,13 +19,7 @@ export const PolymarketAgentDashboard: React.FC = () => {
     setLatestCycle(data.latest_cycle);
     setLlmConfig(data.llm_config);
     setRiskConfig(data.risk_config);
-    setComparison(data.strategy_comparison);
     setLiveDecisions(data.recent_decisions_live || []);
-    setReplayDecisions(data.recent_decisions_replay || []);
-    setErrorLogs(data.recent_error_logs || []);
-    if (data.error_suite_summary?.scenarios) {
-      setErrorSuite(data.error_suite_summary.scenarios);
-    }
   };
 
   useEffect(() => {
@@ -56,15 +40,19 @@ export const PolymarketAgentDashboard: React.FC = () => {
     await fetchAgentDashboard();
   };
 
-  const triggerErrorScenario = async (scenarioCode: string) => {
-    const res = await fetch('/api/final_agent/trigger_error', {
+  const runLiveCycle = async () => {
+    const res = await fetch('/api/final_agent/cycle', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ scenario_code: scenarioCode }),
+      body: JSON.stringify({ mode: 'LIVE' }),
     });
     const data = await res.json();
-    setBannerMsg(`[${data.scenario_code}] ${data.message}`);
+    setBannerMsg(
+      data.ok
+        ? `Ciclo #${data.cycle_num} completado: ${data.llm?.proposal?.action} (${data.risk?.risk_status})`
+        : data.message || 'Ciclo pausado'
+    );
     await fetchAgentDashboard();
   };
 
@@ -72,91 +60,80 @@ export const PolymarketAgentDashboard: React.FC = () => {
     return <div>Cargando Agente Financiero Polymarket (React + TypeScript)...</div>;
   }
 
-  const strategies: StrategyMetrics[] = comparison?.strategies
-    ? [
-        comparison.strategies.model_without_llm,
-        comparison.strategies.agent_with_llm,
-        comparison.strategies.buy_and_hold,
-      ]
-    : [];
-
   return (
-    <section className="react-final-agent-panel">
-      <header>
-        <h2>Agente de IA Financiero Polymarket (React + TypeScript &bull; Ollama Local &bull; Paper $50,000 USDC)</h2>
+    <section className="agent-panel">
+      <header className="agent-top-bar">
         <div>
-          <span>Activo: {agentState.symbol}</span> | <span>Estado: {agentState.status}</span> |{' '}
-          <span>Patrimonio: ${agentState.total_equity_usdc.toLocaleString('en-US', { minimumFractionDigits: 2 })} USDC</span>
+          <h2>Agente IA Local (Ollama) &bull; Paper $50,000 USDC</h2>
+          <div>
+            <span>Activo: {agentState.symbol}</span> | <span>Estado: {agentState.status}</span> |{' '}
+            <span>Patrimonio: ${agentState.total_equity_usdc.toLocaleString('en-US', { minimumFractionDigits: 2 })} USDC</span>
+          </div>
+        </div>
+
+        <div className="human-controls">
+          <button onClick={() => sendControl('START')}>Iniciar</button>
+          <button onClick={() => sendControl('PAUSE')}>Pausar</button>
+          <button onClick={() => sendControl('STOP', false)}>Detener</button>
+          {agentState.position_shares > 0 && (
+            <button onClick={() => sendControl('STOP', true)}>Detener y Liquidar</button>
+          )}
+          <button onClick={runLiveCycle}>Ejecutar Ciclo</button>
         </div>
       </header>
 
       {bannerMsg && <div className="agent-banner">{bannerMsg}</div>}
 
-      <div className="human-controls">
-        <button onClick={() => sendControl('START')}>Iniciar</button>
-        <button onClick={() => sendControl('PAUSE')}>Pausar</button>
-        <button onClick={() => sendControl('STOP', false)}>Detener (Conservar Posición)</button>
-        <button onClick={() => sendControl('STOP', true)}>Detener y Liquidar</button>
-      </div>
-
       <div className="cycle-details">
-        <p>Fecha Vela Cerrada: {latestCycle?.candle_iso} (Edad: {latestCycle?.data_age_sec}s)</p>
+        <p>Última Vela Cerrada: {latestCycle?.candle_iso || '--'} (Edad: {latestCycle?.data_age_sec ?? '--'}s)</p>
         <p>
           Pronóstico Laya: {((latestCycle?.forecast?.model_forecast_prob || 0) * 100).toFixed(2)}% |
-          Punto 1 (Modelo Calibrado): {(latestCycle?.forecast?.point1_model_confidence_pct || 0).toFixed(1)}% (&gt;85%) |
-          Punto 2 (Riesgo &amp; Kelly): {(latestCycle?.forecast?.point2_risk_confidence_pct || 0).toFixed(1)}% (&gt;85%)
+          Punto 1: {(latestCycle?.forecast?.point1_model_confidence_pct || 0).toFixed(1)}% (&gt;85%) |
+          Punto 2: {(latestCycle?.forecast?.point2_risk_confidence_pct || 0).toFixed(1)}% (&gt;85%)
         </p>
         <p>
           Ventana 5m: {windowTiming?.remaining_sec ?? '--'}s restantes —{' '}
-          {windowTiming?.last_minute_locked ? '🔒 ÚLTIMO MINUTO (<60s): APUESTAS DESHABILITADAS' : '🟢 APUESTAS HABILITADAS'}
+          {windowTiming?.last_minute_locked ? '🔒 ÚLTIMO MINUTO (<60s): DESHABILITADO' : '🟢 HABILITADO'}
         </p>
-        <p>Acción Propuesta Ollama ({llmConfig?.model_name}): {latestCycle?.llm?.proposal?.action}</p>
-        <p>Motivo Breve: {latestCycle?.llm?.proposal?.justification}</p>
-        <p>Estado de Riesgo: {latestCycle?.risk?.risk_status} — {latestCycle?.risk?.reason}</p>
+        <p>Modelo Ollama ({llmConfig?.model_name}): {latestCycle?.llm?.proposal?.action || 'HOLD'}</p>
+        <p>Motivo: {latestCycle?.llm?.proposal?.justification || '--'}</p>
+        <p>
+          Riesgo: {latestCycle?.risk?.risk_status || 'OK_ACTIVE'} (Exposición máx {riskConfig?.max_exposure_pct ?? 20}%) &mdash;{' '}
+          {latestCycle?.risk?.reason || '--'}
+        </p>
       </div>
 
-      <div className="strategy-comparison">
-        <h3>Comparación de Estrategias (Capital $50,000 USDC, Comisión 0.0%)</h3>
+      <details className="live-decisions-details">
+        <summary>Historial de Decisiones en Vivo ({liveDecisions.length} recientes)</summary>
         <table>
           <thead>
             <tr>
-              <th>Estrategia</th>
-              <th>Rendimiento Neto</th>
-              <th>Max Drawdown</th>
-              <th>Win Rate</th>
-              <th>Operaciones</th>
-              <th>Latencia</th>
-              <th>Rechazadas</th>
+              <th># Ciclo</th>
+              <th>Vela</th>
+              <th>BTC / CLOB</th>
+              <th>Pronóstico</th>
+              <th>Ollama</th>
+              <th>Riesgo</th>
+              <th>Patrimonio</th>
+              <th>Justificación</th>
             </tr>
           </thead>
           <tbody>
-            {strategies.map((s) => (
-              <tr key={s.strategy}>
-                <td>{s.strategy}</td>
-                <td>${s.net_return_usdc.toFixed(2)} ({s.net_return_pct}%)</td>
-                <td>{s.max_drawdown_pct}%</td>
-                <td>{s.win_rate_pct}%</td>
-                <td>{s.operations_count}</td>
-                <td>{s.mean_latency_ms} ms</td>
-                <td>{s.rejected_actions}</td>
+            {liveDecisions.slice(0, 10).map((d) => (
+              <tr key={d.decision_id}>
+                <td>#{d.cycle_num}</td>
+                <td>{d.candle_iso}</td>
+                <td>${Number(d.btc_close).toLocaleString()} ({(Number(d.poly_clob_prob) * 100).toFixed(1)}¢)</td>
+                <td>{(Number(d.model_forecast_prob) * 100).toFixed(1)}% ({d.model_signal})</td>
+                <td>{d.llm_action}</td>
+                <td>{d.risk_status}</td>
+                <td>${Number(d.equity_after_usdc).toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+                <td>{d.llm_justification}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
-
-      <div className="errors-grid">
-        {errorSuite.map((e) => (
-          <button key={e.scenario_code} onClick={() => triggerErrorScenario(e.scenario_code)}>
-            Probar {e.scenario_code}
-          </button>
-        ))}
-      </div>
-
-      <div className="decisions-tabs">
-        <button onClick={() => setDecisionTab('REPLAY')}>Replay ({replayDecisions.length})</button>
-        <button onClick={() => setDecisionTab('LIVE')}>Live ({liveDecisions.length})</button>
-      </div>
+      </details>
     </section>
   );
 };

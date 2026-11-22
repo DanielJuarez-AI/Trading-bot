@@ -8,7 +8,7 @@
         </p>
       </div>
       <span style="font-size: 0.78rem; color: var(--poly-blue); font-weight: 600">
-        Stream 1ms Activo (Polymarket / MEXC)
+        Stream 1ms Activo (Polymarket / Coinbase)
       </span>
     </div>
 
@@ -55,10 +55,10 @@ interface CurvedPhoton {
 }
 
 const curvedPhotons: CurvedPhoton[] = [
-  { from: 0, to: 1, t: 0.05, speed: 0.0075, curveOffset: -46, color: '#38bdf8', label: 'MSG-1: Vol 5m & Oráculo' },
-  { from: 1, to: 2, t: 0.38, speed: 0.0075, curveOffset: -46, color: '#a855f7', label: 'MSG-2: Tendencia & Confianza' },
-  { from: 2, to: 3, t: 0.68, speed: 0.0075, curveOffset: -46, color: '#f59e0b', label: 'MSG-3: Kelly & Veto' },
-  { from: 3, to: 1, t: 0.22, speed: 0.0055, curveOffset: 72, color: '#10b981', label: 'MSG-4: Recompensa R_t' },
+  { from: 0, to: 1, t: 0.05, speed: 0.0075, curveOffset: -76, color: '#38bdf8', label: 'MSG-1: Vol 5m & Oráculo' },
+  { from: 1, to: 2, t: 0.38, speed: 0.0075, curveOffset: -76, color: '#a855f7', label: 'MSG-2: Tendencia & Confianza' },
+  { from: 2, to: 3, t: 0.68, speed: 0.0075, curveOffset: -76, color: '#f59e0b', label: 'MSG-3: Kelly & Veto' },
+  { from: 3, to: 1, t: 0.22, speed: 0.0055, curveOffset: 182, color: '#10b981', label: 'MSG-4: Recompensa R_t' },
 ];
 
 function bezierPt(p0: { x: number; y: number }, p1: { x: number; y: number }, p2: { x: number; y: number }, t: number) {
@@ -88,7 +88,7 @@ function animateConstellation() {
   ctx.clearRect(0, 0, w, h);
 
   const ag = props.multiAgent?.agents || {};
-  const cy = h * 0.5;
+  const cy = h * 0.4;
   const stars = [
     {
       title: '1. Market Scout',
@@ -158,10 +158,24 @@ function animateConstellation() {
     ctx.arc(head.x, head.y, 4.5, 0, Math.PI * 2);
     ctx.fill();
 
+    ctx.save();
+    ctx.font = 'bold 10.5px Inter, sans-serif';
+    const lblW = ctx.measureText(p.label).width + 14;
+    const lblH = 18;
+    const lblY = Math.max(14, Math.min(h - 14, head.y + (p.curveOffset < 0 ? -15 : 20)));
+    const lblX = Math.max(lblW / 2 + 8, Math.min(w - lblW / 2 - 8, head.x));
+    ctx.fillStyle = 'rgba(7, 11, 20, 0.88)';
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(lblX - lblW / 2, lblY - lblH / 2, lblW, lblH, 6);
+    ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = p.color;
-    ctx.font = 'bold 11px Inter, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(p.label, head.x, head.y + (p.curveOffset < 0 ? -12 : 18));
+    ctx.textBaseline = 'middle';
+    ctx.fillText(p.label, lblX, lblY + 0.5);
+    ctx.restore();
   }
 
   stars.forEach((st, idx) => {

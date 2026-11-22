@@ -1,4 +1,4 @@
-export type OracleSource = 'polymarket_rtds' | 'mexc' | 'coinbase' | 'binance';
+export type OracleSource = 'coinbase';
 export type TrendDirection = 'UP' | 'DOWN';
 
 export interface ActiveVirtualBet {
@@ -47,12 +47,18 @@ export interface MultiAgentPayload {
   message_bus?: AgentMessage[];
 }
 
+export interface OrderBookLevel {
+  price: number;
+  size: number;
+}
+
 export interface RlMetricsPayload {
   episodes_trained: number;
   total_rl_steps: number;
   optimal_threshold: number;
   calibration_index_pct: number;
   win_rate_pct: number;
+  brier_after?: number;
   reward_history: number[];
   calibration_history: number[];
 }

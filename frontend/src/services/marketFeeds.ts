@@ -14,7 +14,7 @@ export class RealtimeMarketFeedManager {
   private coinbaseWs: WebSocket | null = null;
   private binanceBookWs: WebSocket | null = null;
 
-  public currentOracle: OracleSource = 'polymarket_rtds';
+  public currentOracle: OracleSource = 'coinbase';
   public chainlinkBasisOffset = 0.0;
   public lastChainlinkSpot = 0.0;
   public lastBinanceBookMid = 0.0;
@@ -75,56 +75,7 @@ export class RealtimeMarketFeedManager {
   }
 
   public startAllStreams(): void {
-    // 1. Polymarket RTDS Oficial (Chainlink BTC/USD + Crypto Prices)
-    try {
-      this.polyRtdsWs = new WebSocket('wss://ws-live-data.polymarket.com');
-      this.polyRtdsWs.onopen = () => {
-        this.polyRtdsWs?.send(
-          JSON.stringify({
-            action: 'subscribe',
-            subscriptions: [
-              { topic: 'crypto_prices_chainlink', type: 'update', filters: '{"symbol":"btc/usd"}' },
-              { topic: 'crypto_prices', type: 'update', filters: '{"symbol":"btcusdt"}' },
-            ],
-          })
-        );
-      };
-      this.polyRtdsWs.onmessage = (ev: MessageEvent) => {
-        if (ev.data === 'PONG' || ev.data === 'PING') return;
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.payload && msg.payload.value !== undefined) {
-            const val = parseFloat(msg.payload.value);
-            if (!isNaN(val) && val > 1000) {
-              if (msg.topic === 'crypto_prices_chainlink') {
-                this.lastChainlinkSpot = val;
-                if (this.lastBinanceBookMid > 1000) {
-                  this.chainlinkBasisOffset = this.lastChainlinkSpot - this.lastBinanceBookMid;
-                }
-                if (this.currentOracle === 'polymarket_rtds') {
-                  this.onTick(val, 'POLY-RTDS');
-                }
-              } else if (msg.topic === 'crypto_prices') {
-                if (this.currentOracle === 'polymarket_rtds' && this.lastBinanceBookMid === 0) {
-                  this.onTick(val + this.chainlinkBasisOffset, 'POLY-USDT');
-                }
-              }
-            }
-          }
-        } catch {
-          // Ignorar tramas no-JSON
-        }
-      };
-      setInterval(() => {
-        if (this.polyRtdsWs && this.polyRtdsWs.readyState === WebSocket.OPEN) {
-          this.polyRtdsWs.send('PING');
-        }
-      }, 5000);
-    } catch {
-      // Fallback
-    }
-
-    // 2. Polymarket CLOB Orderbook WebSocket
+    // 1. Polymarket CLOB Orderbook WebSocket (cuotas Up ¢ / Down ¢)
     try {
       this.polyClobWs = new WebSocket('wss://ws-subscriptions-clob.polymarket.com/ws/market');
       this.polyClobWs.onopen = () => this.subscribePolyClobTokens();
@@ -150,35 +101,7 @@ export class RealtimeMarketFeedManager {
       // Fallback
     }
 
-    // 3. MEXC Exchange WebSocket Oficial (BTCUSDT Spot BookTicker / Deals)
-    try {
-      this.mexcWs = new WebSocket('wss://wbs.mexc.com/ws');
-      this.mexcWs.onopen = () => {
-        this.mexcWs?.send(
-          JSON.stringify({
-            method: 'SUBSCRIPTION',
-            params: ['spot@public.bookTicker.v3.api@BTCUSDT'],
-          })
-        );
-      };
-      this.mexcWs.onmessage = (ev: MessageEvent) => {
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.d && msg.d.b && msg.d.a) {
-            const mexcMid = (parseFloat(msg.d.b) + parseFloat(msg.d.a)) * 0.5;
-            if (!isNaN(mexcMid) && mexcMid > 1000 && this.currentOracle === 'mexc') {
-              this.onTick(mexcMid, 'MEXC-1MS');
-            }
-          }
-        } catch {
-          // Ignorar
-        }
-      };
-    } catch {
-      // Fallback
-    }
-
-    // 4. Coinbase BTC-USD WebSocket
+    // 2. Coinbase BTC-USD WebSocket (Única fuente de precio real Spot Directo)
     try {
       this.coinbaseWs = new WebSocket('wss://ws-feed.exchange.coinbase.com');
       this.coinbaseWs.onopen = () => {
@@ -195,34 +118,8 @@ export class RealtimeMarketFeedManager {
           const msg = JSON.parse(ev.data);
           if (msg.type === 'ticker' && msg.price) {
             const p = parseFloat(msg.price);
-            if (!this.lastChainlinkSpot && this.lastBinanceBookMid > 1000) {
-              this.chainlinkBasisOffset = p - this.lastBinanceBookMid;
-            }
-            if (this.currentOracle === 'coinbase' || (this.currentOracle === 'polymarket_rtds' && !this.lastChainlinkSpot)) {
+            if (!isNaN(p) && p > 1000) {
               this.onTick(p, 'COINBASE-USD');
-            }
-          }
-        } catch {
-          // Ignorar
-        }
-      };
-    } catch {
-      // Fallback
-    }
-
-    // 5. Binance BookTicker (~1ms Micro-Ticks)
-    try {
-      this.binanceBookWs = new WebSocket('wss://stream.binance.com:9443/ws/btcusdt@bookTicker');
-      this.binanceBookWs.onmessage = (ev: MessageEvent) => {
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg.b && msg.a) {
-            const mid = (parseFloat(msg.b) + parseFloat(msg.a)) * 0.5;
-            this.lastBinanceBookMid = mid;
-            if (this.currentOracle === 'binance' || this.currentOracle === 'mexc') {
-              this.onTick(mid, this.currentOracle === 'mexc' ? 'MEXC-1MS' : 'BINANCE-1MS');
-            } else if (this.currentOracle === 'polymarket_rtds') {
-              this.onTick(mid + this.chainlinkBasisOffset, 'POLY-1MS');
             }
           }
         } catch {

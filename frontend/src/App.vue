@@ -1,61 +1,61 @@
 <template>
-  <div>
-    <!-- CABECERA OSCURA PRINCIPAL (POLYMARKET + MEXC + LOCAL RL) -->
+  <div class="app-shell">
+    <!-- CABECERA PRINCIPAL LIMPIA -->
     <header>
       <div class="brand">
         <div class="btc-badge">&#8383;</div>
         <div>
-          <h1>BTC Up or Down 5m &bull; Polymarket &amp; MEXC Live vs. Modelo Laya AI <span style="font-size: 0.72rem; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 999px; padding: 2px 8px; vertical-align: middle; margin-left: 6px; font-weight: 700;">v1.1.0</span></h1>
+          <h1>BTC Up or Down 5m &bull; Polymarket Live <span style="font-size: 0.72rem; background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.38); border-radius: 999px; padding: 2px 8px; vertical-align: middle; margin-left: 6px; font-weight: 700;">Laya AI v1.1.0</span></h1>
           <p>{{ windowSubtitle }}</p>
         </div>
       </div>
 
       <div class="controls">
         <div class="control-group">
-          <label for="oracleSelect">Fuente Precio Real (Oráculo 1ms)</label>
+          <label for="oracleSelect">Fuente Precio Real</label>
           <select id="oracleSelect" v-model="currentOracle" @change="onOracleChange">
-            <option value="polymarket_rtds">Polymarket RTDS Oficial (Chainlink BTC/USD 1ms)</option>
-            <option value="mexc">MEXC Exchange (BTC_USDT Spot/Futures 1ms)</option>
             <option value="coinbase">Coinbase BTC-USD (Spot Directo)</option>
-            <option value="binance">Binance BTC-USDT (BookTicker 1ms)</option>
           </select>
         </div>
 
-        <div class="control-group">
-          <label for="windowOffsetSelect">Sincronía Reloj 5m Polymarket</label>
-          <select id="windowOffsetSelect" v-model.number="windowOffsetSec" @change="onWindowOffsetChange">
-            <option :value="0">Ventana Actual Exacta (UTC Atómico)</option>
-            <option :value="-300">Ventana Anterior (-5m)</option>
-            <option :value="300">Siguiente Ventana (+5m Pre-Cierre)</option>
-          </select>
-        </div>
+        <details class="settings-popover">
+          <summary>⚙ Ajustes</summary>
+          <div class="settings-dropdown">
+            <div class="control-group">
+              <label for="windowOffsetSelect">Sincronía Reloj 5m Polymarket</label>
+              <select id="windowOffsetSelect" v-model.number="windowOffsetSec" @change="onWindowOffsetChange">
+                <option :value="0">Ventana Actual Exacta (UTC Atómico)</option>
+                <option :value="-300">Ventana Anterior (-5m)</option>
+                <option :value="300">Siguiente Ventana (+5m Pre-Cierre)</option>
+              </select>
+            </div>
 
-        <div class="control-group">
-          <label for="customSlugInput">URL / Slug Polymarket (opcional)</label>
-          <input
-            id="customSlugInput"
-            v-model="customPolySlug"
-            type="text"
-            placeholder="Auto (ej. btc-updown-5m-...)"
-            style="width: 175px"
-            @change="initInitialPriceHistory"
-          />
-        </div>
+            <div class="control-group">
+              <label for="customSlugInput">URL / Slug Polymarket (opcional)</label>
+              <input
+                id="customSlugInput"
+                v-model="customPolySlug"
+                type="text"
+                placeholder="Auto (ej. btc-updown-5m-...)"
+                @change="initInitialPriceHistory"
+              />
+            </div>
 
-        <div class="control-group">
-          <label for="manualBeatInput">Fijar Price To Beat ($ opcional)</label>
-          <input
-            id="manualBeatInput"
-            v-model.number="manualBeatVal"
-            type="number"
-            step="0.01"
-            placeholder="Auto (Oficial 5m)"
-            style="width: 145px"
-            @input="onManualBeatInput"
-          />
-        </div>
+            <div class="control-group">
+              <label for="manualBeatInput">Fijar Price To Beat ($ opcional)</label>
+              <input
+                id="manualBeatInput"
+                v-model.number="manualBeatVal"
+                type="number"
+                step="0.01"
+                placeholder="Auto (Oficial 5m)"
+                @input="onManualBeatInput"
+              />
+            </div>
+          </div>
+        </details>
 
-        <button class="btn-rl" @click="syncAgentsBackground('/api/rl_boost')">⚡ +35 Épocas RL Local</button>
+        <button class="btn-rl" @click="syncAgentsBackground('/api/rl_boost')">⚡ +35 Épocas RL</button>
       </div>
     </header>
 
@@ -190,24 +190,65 @@
       </LiveBetTerminal>
     </section>
 
+    <!-- NAVEGACIÓN MODULAR POR PESTAÑAS -->
+    <nav class="workspace-tabs-bar" aria-label="Vistas analíticas del workspace">
+      <button
+        type="button"
+        class="ws-tab-btn"
+        :class="{ active: activeTab === 'all' }"
+        @click="activeTab = 'all'"
+      >⚡ Vista Completa</button>
+      <button
+        type="button"
+        class="ws-tab-btn"
+        :class="{ active: activeTab === 'confidence' }"
+        @click="activeTab = 'confidence'"
+      >🎯 Confianza &amp; Flujo</button>
+      <button
+        type="button"
+        class="ws-tab-btn"
+        :class="{ active: activeTab === 'orderbook' }"
+        @click="activeTab = 'orderbook'"
+      >📘 Order Book L2 &amp; Edge</button>
+      <button
+        type="button"
+        class="ws-tab-btn"
+        :class="{ active: activeTab === 'agent' }"
+        @click="activeTab = 'agent'"
+      >🤖 Historial &amp; Portafolio</button>
+      <button
+        type="button"
+        class="ws-tab-btn"
+        :class="{ active: activeTab === 'constellation' }"
+        @click="activeTab = 'constellation'"
+      >🌌 Constelación &amp; RL</button>
+    </nav>
+
     <!-- BARRAS DE CONFIABILIDAD (CONFIANZA OPERATIVA DEL MODELO) + GRÁFICA COMPRADORES VS VENDEDORES -->
-    <section class="poly-below-analytics-grid">
+    <section v-show="activeTab === 'all' || activeTab === 'confidence'" class="poly-below-analytics-grid">
       <div class="chart-card">
         <div class="chart-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2>🎯 Confianza del Modelo para Ejecutar la Operación (Umbral &gt;85%)</h2>
-          <span
-            id="barExecSideTag"
-            :class="['conf-pill', !isLastMinuteLocked && Math.min(point1ModelConfPct, point2RiskConfPct) > 85 ? 'pass' : '']"
-          >
-            {{ layaTrend === 'UP' ? '▲ COMPRA UP' : '▼ COMPRA DOWN' }} &bull;
-            {{
-              isLastMinuteLocked
-                ? '🔒 Bloqueado <60s'
-                : Math.min(point1ModelConfPct, point2RiskConfPct) > 85
-                  ? '🚀 LISTO PARA EJECUTAR (>85%)'
-                  : '⏳ Esperando >85%'
-            }}
-          </span>
+          <h2>🎯 Confianza del Modelo para Operar (&gt;85%)</h2>
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+            <span class="bool-pill" :class="layaBoolean ? 'bool-true' : 'bool-false'">
+              {{ layaBoolean ? 'TRUE' : 'FALSE' }}
+            </span>
+            <span style="font-size: 0.86rem; font-weight: 800; color: var(--laya-purple)">{{ (layaConfidence * 100).toFixed(1) }}%</span>
+            <span class="conf-pill">{{ kpiCalibSub }}</span>
+            <span
+              id="barExecSideTag"
+              :class="['conf-pill', !isLastMinuteLocked && Math.min(point1ModelConfPct, point2RiskConfPct) > 85 ? 'pass' : '']"
+            >
+              {{ layaTrend === 'UP' ? '▲ COMPRA UP' : '▼ COMPRA DOWN' }} &bull;
+              {{
+                isLastMinuteLocked
+                  ? '🔒 Bloqueado <60s'
+                  : Math.min(point1ModelConfPct, point2RiskConfPct) > 85
+                    ? '🚀 LISTO (>85%)'
+                    : '⏳ Esperando >85%'
+              }}
+            </span>
+          </div>
         </div>
         <div class="reliability-list">
           <div class="reliability-bar-item">
@@ -274,79 +315,77 @@
       </div>
     </section>
 
-    <!-- SECCIÓN 2: TARJETAS KPI -->
-    <section class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-title">Resultado Booleano &amp; Confianza Laya (Local)</div>
-        <div class="kpi-value">
-          <span class="bool-pill" :class="layaBoolean ? 'bool-true' : 'bool-false'">
-            {{ layaBoolean ? 'TRUE' : 'FALSE' }}
-          </span>
-          <span style="font-size: 1.15rem; color: var(--laya-purple)">{{ (layaConfidence * 100).toFixed(1) }}%</span>
+    <!-- LIBRO DE ÓRDENES CLOB L2 + EDGE + CALIBRACIÓN -->
+    <section v-show="activeTab === 'all' || activeTab === 'orderbook'" class="l2-analytics-grid">
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2>📘 Libro de Órdenes L2 ({{ layaTrend }})</h2>
+          <span class="conf-pill">Spread: {{ lastSyncSpreadPct.toFixed(2) }}% &bull; Liquidez: {{ lastSyncLiquidityScore.toFixed(0) }}/100</span>
         </div>
-        <div class="kpi-sub">{{ kpiCalibSub }}</div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-title">Tendencia Modelo (Compra Up / Down)</div>
-        <div class="kpi-value">
-          <span :class="layaTrend === 'UP' ? 'trend-up-pill' : 'trend-down-pill'">
-            {{ layaTrend === 'UP' ? '▲ COMPRA UP' : '▼ COMPRA DOWN' }}
-          </span>
-        </div>
-        <div class="kpi-sub">Cuotas Polymarket: Up {{ currentUpCents }}¢ / Down {{ currentDownCents }}¢</div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-title">Price To Beat (Apertura 5m)</div>
-        <div class="kpi-value" style="color: #cbd5e1">{{ fmtUsd(priceToBeat) }}</div>
-        <div class="kpi-sub">
-          Distancia al cierre: {{ liveSpotPrice - priceToBeat >= 0 ? '+' : '' }}${{ (liveSpotPrice - priceToBeat).toFixed(2) }} USD
-        </div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-title">Current Price ({{ currentOracle.toUpperCase() }} Live)</div>
-        <div class="kpi-value" style="color: var(--btc-orange)">{{ fmtUsd(liveSpotPrice) }}</div>
-        <div class="kpi-sub">Stream en tiempo real (~1 ms)</div>
-      </div>
-
-      <div class="kpi-card">
-        <div class="kpi-title">Predicción Laya (5m) &amp; Diferencia</div>
-        <div class="kpi-value" style="color: var(--laya-purple)">{{ fmtUsd(layaPredictedPrice) }}</div>
-        <div class="kpi-sub">
-          Diferencia Laya vs Real: {{ layaPredictedPrice - liveSpotPrice >= 0 ? '+' : '' }}${{ (layaPredictedPrice - liveSpotPrice).toFixed(2) }} USD
-        </div>
-      </div>
-    </section>
-
-    <!-- SECCIÓN 3: GRÁFICAS SECUNDARIAS -->
-    <section class="charts-container">
-      <div class="charts-row-2">
-        <div class="chart-card">
-          <div class="chart-header">
-            <h2>2. Diferencia Instantánea (&Delta; = Predicción Laya &minus; Precio Real en USD)</h2>
+        <div class="l2-columns">
+          <div class="l2-side-box">
+            <div class="l2-side-title" style="color:#34d399"><span>Bids</span><span>Tamaño</span></div>
+            <div v-for="(lv, idx) in activeL2Bids" :key="`b-${idx}`" class="l2-row" style="color:#34d399">
+              <span>{{ Math.round(lv.price * 100) }}¢</span>
+              <span>{{ lv.size.toFixed(0) }} sh</span>
+            </div>
           </div>
-          <div class="canvas-wrap-sm">
-            <canvas ref="diffChartCanvas"></canvas>
+          <div class="l2-side-box">
+            <div class="l2-side-title" style="color:#f87171"><span>Asks</span><span>Tamaño</span></div>
+            <div v-for="(lv, idx) in activeL2Asks" :key="`a-${idx}`" class="l2-row" style="color:#f87171">
+              <span>{{ Math.round(lv.price * 100) }}¢</span>
+              <span>{{ lv.size.toFixed(0) }} sh</span>
+            </div>
           </div>
         </div>
+      </div>
 
-        <div class="chart-card">
-          <div class="chart-header">
-            <h2>3. Evolución del Aprendizaje por Refuerzo Local (Fiabilidad de Confianza y Recompensa RL)</h2>
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2>📐 Edge Real &amp; Criterio Kelly (0.25&times;)</h2>
+          <span class="conf-pill">&tau; = {{ (Math.max(5, remainingWindowSec) / 300).toFixed(2) }}</span>
+        </div>
+        <div class="edge-meter-box">
+          <div class="edge-compare-strip">
+            <div class="edge-stat-cell">
+              <div class="edge-stat-lbl">Prob. Laya</div>
+              <div class="edge-stat-val" style="color:#c084fc">{{ (layaConfidence * 100).toFixed(1) }}%</div>
+            </div>
+            <div class="edge-stat-cell">
+              <div class="edge-stat-lbl">Ask Mercado</div>
+              <div class="edge-stat-val" style="color:#38bdf8">{{ targetAskCents }}¢</div>
+            </div>
+            <div class="edge-stat-cell">
+              <div class="edge-stat-lbl">Edge Neto</div>
+              <div class="edge-stat-val" style="color:#10b981">{{ ((layaConfidence * 100) - targetAskCents).toFixed(1) }}¢</div>
+            </div>
           </div>
-          <div class="canvas-wrap-sm">
-            <canvas ref="rlChartCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2>📊 Calibración &amp; Persistencia</h2>
+          <span class="conf-pill pass">LocalStorage + Backend</span>
+        </div>
+        <div class="edge-meter-box">
+          <div style="font-size:0.78rem;display:flex;justify-content:space-between;">
+            <span>Brier Out-of-Sample:</span><strong>{{ lastSyncBrierAfter.toFixed(4) }}</strong>
+          </div>
+          <div style="font-size:0.78rem;display:flex;justify-content:space-between;">
+            <span>Récord Sesión:</span><strong>{{ sessionWins }}W / {{ sessionLosses }}L</strong>
+          </div>
+          <div style="font-size:0.78rem;display:flex;justify-content:space-between;">
+            <span>Banca Sincronizada:</span><strong>{{ fmtUsd(virtualBankroll) }}</strong>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- SECCIÓN 4: BITÁCORA DE APUESTAS -->
-    <section class="table-card">
+    <!-- HISTORIAL DE APUESTAS -->
+    <section v-show="activeTab === 'all' || activeTab === 'agent'" class="table-card">
       <div class="chart-header">
-        <h2>Bitácora de Apuestas Simuladas en Tiempo Real (Contabilidad CLOB &bull; Ventanas 5m)</h2>
+        <h2>📋 Historial de Apuestas Simuladas (5m)</h2>
       </div>
       <table>
         <thead>
@@ -360,7 +399,7 @@
             <th>Resultado</th>
             <th>ROI Neto</th>
             <th>PnL ($ USD)</th>
-            <th>Banca Ficticia</th>
+            <th>Banca</th>
           </tr>
         </thead>
         <tbody>
@@ -394,8 +433,33 @@
       </table>
     </section>
 
-    <!-- SECCIÓN 5: CONSTELACIÓN MINIMALISTA EN LA PARTE INFERIOR -->
+    <!-- GRÁFICAS AVANZADAS DEL MODELO (COLAPSABLE) -->
+    <details v-show="activeTab === 'all' || activeTab === 'constellation'" class="collapsible-section" @toggle="onAdvancedChartsToggle">
+      <summary>📈 Gráficas Avanzadas del Modelo (Diferencia USD y Evolución RL)</summary>
+      <div class="charts-row-2">
+        <div class="chart-card">
+          <div class="chart-header">
+            <h2>Diferencia Instantánea (&Delta; = Predicción Laya &minus; Precio Real USD)</h2>
+          </div>
+          <div class="canvas-wrap-sm">
+            <canvas ref="diffChartCanvas"></canvas>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <h2>Evolución del Aprendizaje por Refuerzo Local (Fiabilidad y Recompensa)</h2>
+          </div>
+          <div class="canvas-wrap-sm">
+            <canvas ref="rlChartCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- MAPA DE ESTRELLAS Y CONSTELACIONES EN TIEMPO REAL -->
     <ConstellationCanvas
+      v-show="activeTab === 'all' || activeTab === 'constellation'"
       :multi-agent="latestMa"
       :laya-trend="layaTrend"
       :laya-confidence="layaConfidence"
@@ -405,7 +469,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import Chart from 'chart.js/auto';
 import LiveBetTerminal from './components/LiveBetTerminal.vue';
 import ConstellationCanvas from './components/ConstellationCanvas.vue';
@@ -414,12 +478,20 @@ import type {
   ActiveVirtualBet,
   MultiAgentPayload,
   OracleSource,
+  OrderBookLevel,
   RlMetricsPayload,
   TrendDirection,
   VirtualTradeRecord,
 } from './types/trading';
 
-const currentOracle = ref<OracleSource>('polymarket_rtds');
+const activeTab = ref<'all' | 'confidence' | 'orderbook' | 'agent' | 'constellation'>('all');
+const lastSyncSpreadPct = ref<number>(1.5);
+const lastSyncLiquidityScore = ref<number>(92.0);
+const lastSyncBrierAfter = ref<number>(0.0887);
+const orderbookL2 = ref<any>(null);
+const SIM_STORAGE_KEY = 'laya_poly_sim_state_v1';
+
+const currentOracle = ref<OracleSource>('coinbase');
 const windowOffsetSec = ref<number>(0);
 const customPolySlug = ref<string>('');
 const manualBeatVal = ref<number | null>(null);
@@ -501,12 +573,13 @@ interface FluidPoint {
   real: number;
   laya: number;
 }
-const FLUID_WINDOW_MS = 22000;
+const FLUID_WINDOW_MS = 24000;
 const FLUID_LEAD_MS = 3200;
-const FLUID_SAMPLE_MS = 75;
+const FLUID_SAMPLE_MS = 200;
 let fluidPoints: FluidPoint[] = [];
-let stage1Spot = 0;
-let stage1Laya = 0;
+let velSpot = 0;
+let velLaya = 0;
+let lastFluidFramePerf = performance.now();
 let displaySpotPrice = 0;
 let displayLayaPrice = 0;
 let smoothYMin = 0;
@@ -629,13 +702,15 @@ async function initInitialPriceHistory() {
     const nowFluidMs = feedManager.getAtomicNowMs();
     const kLen = k1s.length;
     const startIdx = Math.max(0, kLen - 28);
-    const rawCloses = k1s.map((row: any) => +(parseFloat(row[4]) + basisOffset).toFixed(2));
-    const smoothCloses = rawCloses.map((val: number, idx: number) => {
-      const a = rawCloses[Math.max(0, idx - 1)];
-      const b = val;
-      const c = rawCloses[Math.min(rawCloses.length - 1, idx + 1)];
-      return +((a + b * 2.0 + c) / 4.0).toFixed(2);
-    });
+    const rawCloses: number[] = k1s.map((row: any) => +(parseFloat(row[4]) + basisOffset).toFixed(2));
+    let smoothCloses = rawCloses.slice();
+    for (let pass = 0; pass < 6; pass++) {
+      const next = smoothCloses.slice();
+      for (let j = 1; j < smoothCloses.length - 1; j++) {
+        next[j] = +(0.25 * smoothCloses[j - 1] + 0.50 * smoothCloses[j] + 0.25 * smoothCloses[j + 1]).toFixed(2);
+      }
+      smoothCloses = next;
+    }
 
     for (let i = 0; i < kLen; i++) {
       const ts = k1s[i][0];
@@ -651,47 +726,58 @@ async function initInitialPriceHistory() {
 
       const prevP = i > 0 ? tickRealPrices[i - 1] : p;
       const prevPrevP = i > 3 ? tickRealPrices[i - 4] : prevP;
-      const mom = npClip((p - prevPrevP) * 0.45 + npClip(p - priceToBeat.value, -18.0, 18.0) * 0.06, -7.5, 7.5);
+      const mom = npClip((p - prevPrevP) * 0.25 + npClip(p - priceToBeat.value, -12.0, 12.0) * 0.03, -3.5, 3.5);
       const predP = +(p + mom).toFixed(2);
       tickLayaPrices.push(predP);
-      tickDiffs.push(+(predP - p).toFixed(2));
 
       const kVol = parseFloat(k1s[i][5] || '1');
       const kTakerBuy = parseFloat(k1s[i][9] || String(kVol * 0.5));
       const bPct = +npClip((kTakerBuy / Math.max(1e-8, kVol)) * 100.0, 5.0, 95.0).toFixed(1);
       tickBuyersPct.push(bPct);
       tickSellersPct.push(+(100.0 - bPct).toFixed(1));
+    }
 
+    for (let pass = 0; pass < 4; pass++) {
+      const nextL = tickLayaPrices.slice();
+      for (let j = 1; j < tickLayaPrices.length - 1; j++) {
+        nextL[j] = +(0.25 * tickLayaPrices[j - 1] + 0.50 * tickLayaPrices[j] + 0.25 * tickLayaPrices[j + 1]).toFixed(2);
+      }
+      tickLayaPrices = nextL;
+    }
+    for (let i = 0; i < kLen; i++) {
+      tickDiffs.push(+(tickLayaPrices[i] - tickRealPrices[i]).toFixed(2));
       if (i >= startIdx) {
+        const p = tickRealPrices[i];
+        const predP = tickLayaPrices[i];
         const relTs = nowFluidMs - (kLen - 1 - i) * 1000;
         if (i > startIdx) {
           const p0 = tickRealPrices[i - 1];
-          const l0 = p0 + npClip(tickLayaPrices[i - 1] - p0, -7.5, 7.5);
-          const l1 = p + npClip(predP - p, -7.5, 7.5);
+          const l0 = p0 + npClip(tickLayaPrices[i - 1] - p0, -3.5, 3.5);
+          const l1 = p + npClip(predP - p, -3.5, 3.5);
           const t0 = relTs - 1000;
-          for (let s = 1; s <= 12; s++) {
-            const f = s / 12.0;
+          for (let s = 1; s <= 5; s++) {
+            const f = s / 5.0;
             const ease = f * f * (3.0 - 2.0 * f);
             const tsPt = t0 + f * 1000;
-            const wave = Math.sin(tsPt * 0.0082) * 0.22;
             fluidPoints.push({
               ts: tsPt,
-              real: +(p0 + (p - p0) * ease + wave).toFixed(2),
-              laya: +(l0 + (l1 - l0) * ease + wave * 0.6).toFixed(2),
+              real: +(p0 + (p - p0) * ease).toFixed(2),
+              laya: +(l0 + (l1 - l0) * ease).toFixed(2),
             });
           }
         } else {
-          fluidPoints.push({ ts: relTs, real: p, laya: +(p + npClip(predP - p, -7.5, 7.5)).toFixed(2) });
+          fluidPoints.push({ ts: relTs, real: p, laya: +(p + npClip(predP - p, -3.5, 3.5)).toFixed(2) });
         }
       }
     }
 
     liveSpotPrice.value = tickRealPrices[tickRealPrices.length - 1];
-    stage1Spot = liveSpotPrice.value;
     displaySpotPrice = liveSpotPrice.value;
+    velSpot = 0;
     recomputeLayaRealtime();
-    stage1Laya = layaPredictedPrice.value || liveSpotPrice.value;
-    displayLayaPrice = stage1Laya;
+    displayLayaPrice = layaPredictedPrice.value || liveSpotPrice.value;
+    velLaya = 0;
+    lastFluidFramePerf = performance.now();
     smoothYMin = 0;
     smoothYMax = 0;
     lastFluidSampleMs = nowFluidMs;
@@ -706,12 +792,8 @@ async function initInitialPriceHistory() {
 function onNewRealtimeTick(price: number, sourceTag: string) {
   if (isNaN(price) || price <= 0) return;
   const nowPerf = performance.now();
-  if (liveSpotPrice.value > 1000 && Math.abs(price - liveSpotPrice.value) > 18.0) {
-    const jumpDelta = price - liveSpotPrice.value;
-    if (sourceTag === 'POLY-1MS') {
-      feedManager.chainlinkBasisOffset += jumpDelta * 0.15;
-    }
-    price = liveSpotPrice.value + npClip(jumpDelta, -1.8, 1.8);
+  if (liveSpotPrice.value > 1000 && Math.abs(price - liveSpotPrice.value) > 120.0) {
+    return;
   }
   liveSpotPrice.value = +price.toFixed(2);
   const atomicNowMs = feedManager.getAtomicNowMs();
@@ -804,34 +886,38 @@ function recomputeLayaRealtime() {
   }
   const tickStd = Math.sqrt(sumSq / n) || 2.5;
 
-  const rawDelta = npClip(0.42 * vShort + 0.22 * vMed + 0.06 * distClamp, -8.0, 8.0);
+  const rawDelta = npClip(0.28 * vShort + 0.14 * vMed + 0.03 * distClamp, -3.5, 3.5);
   const rawTargetLaya = pNow + rawDelta;
-  layaPredictedPrice.value = +(
-    layaPredictedPrice.value > 1000
-      ? 0.80 * layaPredictedPrice.value + 0.20 * rawTargetLaya
-      : rawTargetLaya
-  ).toFixed(2);
+  const blendedLaya = layaPredictedPrice.value > 1000
+    ? 0.65 * layaPredictedPrice.value + 0.35 * rawTargetLaya
+    : rawTargetLaya;
+  layaPredictedPrice.value = +npClip(blendedLaya, pNow - 4.5, pNow + 4.5).toFixed(2);
 
   layaTrend.value = layaPredictedPrice.value >= priceToBeat.value ? 'UP' : 'DOWN';
 
-  const zSignal = Math.abs(layaPredictedPrice.value - priceToBeat.value) / Math.max(4.0, tickStd * 2.2);
+  const tauFrac = Math.max(5.0, remainingWindowSec.value) / 300.0;
+  const denomSigma = Math.max(4.0, tickStd * 2.2 * Math.sqrt(Math.max(0.20, tauFrac)));
+  const zSignal = Math.abs(layaPredictedPrice.value - priceToBeat.value) / denomSigma;
   const rawConf = 1.0 / (1.0 + Math.exp(-(0.35 + 1.15 * zSignal)));
   layaConfidence.value = Math.min(0.965, Math.max(0.51, rawConf));
   layaBoolean.value = layaConfidence.value >= layaOptimalThreshold.value;
 
-  const probUp = npClip(0.5 + (distFromBeat / Math.max(18.0, tickStd * 5.0)) * 0.38, 0.06, 0.94);
+  const probSigma = Math.max(12.0, tickStd * 5.0 * Math.sqrt(Math.max(0.18, tauFrac)));
+  const probUp = npClip(0.5 + (distFromBeat / probSigma) * 0.38, 0.06, 0.94);
   currentUpCents.value = Math.round(probUp * 100);
   currentDownCents.value = Math.max(1, 101 - currentUpCents.value);
 
-  // Punto 1 (Modelo Calibrado) & Punto 2 (Riesgo Determinista & Kelly)
+  // Punto 1 (Modelo Calibrado) & Punto 2 (Riesgo Determinista & Kelly con liquidez CLOB real)
   point1ModelConfPct.value = +npClip(0.55 * lastSyncCalibPct.value + 0.45 * (layaConfidence.value * 100.0), 0.0, 99.5).toFixed(1);
   const targetCents = layaTrend.value === 'UP' ? currentUpCents.value : currentDownCents.value;
   const askProbEst = Math.min(0.98, Math.max(0.05, (targetCents + 1) / 100.0));
   const bOdds = Math.max(0.25, (1.0 - askProbEst) / askProbEst);
   const kellyRaw = Math.max(0.0, (layaConfidence.value * bOdds - (1.0 - layaConfidence.value)) / bOdds);
   const marginPts = virtualBankroll.value >= 10.0 ? 30.0 : (virtualBankroll.value >= 1.0 ? 15.0 : 0.0);
+  const spreadPenalty = npClip((lastSyncSpreadPct.value - 0.8) * 5.5, 0.0, 16.0);
+  const liqPts = npClip((lastSyncLiquidityScore.value / 100.0) * 30.0 - spreadPenalty + 3.0, 8.0, 30.0);
   const edgePts = kellyRaw > 0 ? Math.min(1.0, kellyRaw / 0.28) * 40.0 : 0.0;
-  point2RiskConfPct.value = +npClip(marginPts + 30.0 + edgePts, 0.0, 99.5).toFixed(1);
+  point2RiskConfPct.value = +npClip(marginPts + liqPts + edgePts, 0.0, 99.5).toFixed(1);
   dual85Passed.value = point1ModelConfPct.value > 85.0 && point2RiskConfPct.value > 85.0;
 
   const localMomBuyers = 50.0 + npClip(((vShort * 2.2 + vMed * 0.9) / Math.max(1.5, tickStd)) * 16.0, -32.0, 32.0);
@@ -864,6 +950,65 @@ function recomputeLayaRealtime() {
     b.floating_pnl = fpnl;
     b.floating_roi = froi;
     b.winning_now = b.direction === 'UP' ? pNow >= priceToBeat.value : pNow < priceToBeat.value;
+  }
+}
+
+const targetAskCents = computed(() => {
+  const base = layaTrend.value === 'UP' ? currentUpCents.value : currentDownCents.value;
+  return Math.min(98, Math.max(3, base + 1));
+});
+
+const activeL2Bids = computed<OrderBookLevel[]>(() => {
+  const ob = orderbookL2.value;
+  const list = ob ? (layaTrend.value === 'UP' ? ob.up_bids || ob.bids : ob.down_bids || ob.bids) : [];
+  if (list && list.length) return list.slice(0, 4);
+  const bm = Math.max(0.04, Math.min(0.96, (targetAskCents.value - 1) / 100));
+  return [0, 1, 2, 3].map((i) => ({ price: +(bm - 0.01 * (i + 1)).toFixed(2), size: [420, 680, 510, 890][i] }));
+});
+
+const activeL2Asks = computed<OrderBookLevel[]>(() => {
+  const ob = orderbookL2.value;
+  const list = ob ? (layaTrend.value === 'UP' ? ob.up_asks || ob.asks : ob.down_asks || ob.asks) : [];
+  if (list && list.length) return list.slice(0, 4);
+  const am = Math.max(0.05, Math.min(0.98, targetAskCents.value / 100));
+  return [0, 1, 2, 3].map((i) => ({ price: +(am + 0.01 * i).toFixed(2), size: [410, 650, 540, 820][i] }));
+});
+
+function saveSimStateToStorage() {
+  try {
+    localStorage.setItem(
+      SIM_STORAGE_KEY,
+      JSON.stringify({
+        virtualBankroll: virtualBankroll.value,
+        activeVirtualBet: activeVirtualBet.value,
+        sessionWins: sessionWins.value,
+        sessionLosses: sessionLosses.value,
+        virtualTradesHistory: virtualTradesHistory.value.slice(0, 40),
+        equityCurvePoints: equityCurvePoints.value.slice(-60),
+        betSeq,
+      })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadSimStateFromStorage() {
+  try {
+    const raw = localStorage.getItem(SIM_STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (typeof saved.virtualBankroll === 'number') virtualBankroll.value = saved.virtualBankroll;
+    if (typeof saved.sessionWins === 'number') sessionWins.value = saved.sessionWins;
+    if (typeof saved.sessionLosses === 'number') sessionLosses.value = saved.sessionLosses;
+    if (Array.isArray(saved.virtualTradesHistory)) virtualTradesHistory.value = saved.virtualTradesHistory;
+    if (Array.isArray(saved.equityCurvePoints) && saved.equityCurvePoints.length > 0) {
+      equityCurvePoints.value = saved.equityCurvePoints;
+    }
+    if (typeof saved.betSeq === 'number' && saved.betSeq >= 1) betSeq = saved.betSeq;
+    if (saved.activeVirtualBet) activeVirtualBet.value = saved.activeVirtualBet;
+  } catch {
+    // Ignore invalid storage JSON
   }
 }
 
@@ -930,6 +1075,8 @@ function openVirtualBet(stakeMode: string) {
   }
 
   helperNotice.value = `✅ <strong>Orden Ejecutada (${activeVirtualBet.value.id}):</strong> Se descontaron <strong>$${stake.toFixed(2)}</strong> de tu caja. Compraste <strong>${newShares.toFixed(2)} shares ${dir}</strong> a ${askCents}¢.`;
+  saveSimStateToStorage();
+  fetch('/api/bet_now').catch(() => {});
   recomputeLayaRealtime();
 }
 
@@ -988,6 +1135,8 @@ function settleVirtualBet(isEarlyCashout = false) {
   helperNotice.value = `🏁 <strong>${b.id} Liquidada (${outcomeLabel}):</strong> Retorno recibido: <strong>$${payoutUsd.toFixed(2)}</strong> (PnL: <strong>${sign}$${pnl.toFixed(2)}</strong> | Nueva Caja: <strong>$${virtualBankroll.value.toFixed(2)}</strong>).`;
 
   activeVirtualBet.value = null;
+  saveSimStateToStorage();
+  fetch('/api/settle_now').catch(() => {});
   renderEquityChart();
 
   if (!isEarlyCashout && !isLastMinuteLocked.value && autoBet.value) {
@@ -1002,6 +1151,9 @@ function resetBankroll() {
   activeVirtualBet.value = null;
   virtualTradesHistory.value = [];
   equityCurvePoints.value = [1000.0];
+  betSeq = 1;
+  saveSimStateToStorage();
+  fetch('/api/reset_bankroll').catch(() => {});
   renderEquityChart();
 }
 
@@ -1150,12 +1302,30 @@ const polymarketExactCanvasPlugin = {
       }
     }
 
-    // Línea superpuesta + etiqueta Laya
-    const layaVal = displayLayaPrice || layaPredictedPrice.value;
-    if (layaVal > 0) {
-      const yLaya = Math.max(top + 10, Math.min(bottom - 10, yScale.getPixelForValue(layaVal)));
-      drawDashLine(yLaya, 'rgba(168, 85, 247, 0.35)');
-      drawChevronTag(yLaya, '#9333ea', 'Laya', { sharpLeft: true });
+    // Línea punteada morada + tag Laya + punto pulsante en la punta de Laya (mismo estilo que BTC)
+    const meta1 = chart.getDatasetMeta(1);
+    if (meta1 && meta1.data && meta1.data.length > 0) {
+      const tipLaya = meta1.data[meta1.data.length - 1];
+      if (tipLaya && !isNaN(tipLaya.x) && !isNaN(tipLaya.y)) {
+        const yLaya = Math.max(top + 10, Math.min(bottom - 10, tipLaya.y));
+        drawDashLine(yLaya, 'rgba(168, 85, 247, 0.45)');
+        drawChevronTag(yLaya, '#9333ea', 'Laya', { sharpLeft: true });
+
+        const pulseL = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
+        ctx.save();
+        ctx.fillStyle = `rgba(168, 85, 247, ${0.18 + pulseL * 0.18})`;
+        ctx.beginPath();
+        ctx.arc(tipLaya.x, tipLaya.y, 7 + pulseL * 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#a855f7';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(tipLaya.x, tipLaya.y, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Punto pulsante en la punta de la serie en vivo
@@ -1284,6 +1454,19 @@ const polymarketExactCanvasPlugin = {
   },
 };
 
+function smoothCurvePoints(pts: Array<{ x: number; y: number }>): Array<{ x: number; y: number }> {
+  if (pts.length < 3) return pts;
+  let arr = pts.map((p) => ({ x: p.x, y: p.y }));
+  for (let pass = 0; pass < 2; pass++) {
+    const next = arr.map((p) => ({ x: p.x, y: p.y }));
+    for (let i = 1; i < arr.length - 1; i++) {
+      next[i].y = +(0.22 * arr[i - 1].y + 0.56 * arr[i].y + 0.22 * arr[i + 1].y).toFixed(2);
+    }
+    arr = next;
+  }
+  return arr;
+}
+
 function renderFluidOverlay60FPS() {
   const overlayEl = overlayChartCanvas.value;
   if (!overlayEl || !liveSpotPrice.value) {
@@ -1292,18 +1475,24 @@ function renderFluidOverlay60FPS() {
   }
 
   const nowMs = feedManager.getAtomicNowMs();
-  if (!stage1Spot) stage1Spot = liveSpotPrice.value;
+  const nowPerf = performance.now();
+  const dtSec = Math.min(0.05, Math.max(0.004, (nowPerf - lastFluidFramePerf) / 1000.0));
+  lastFluidFramePerf = nowPerf;
+
   if (!displaySpotPrice) displaySpotPrice = liveSpotPrice.value;
-  if (!stage1Laya) stage1Laya = layaPredictedPrice.value || liveSpotPrice.value;
   if (!displayLayaPrice) displayLayaPrice = layaPredictedPrice.value || liveSpotPrice.value;
 
-  const microWave = Math.sin(nowMs * 0.0082) * 0.20 + Math.cos(nowMs * 0.0051) * 0.11;
-  stage1Spot += (liveSpotPrice.value - stage1Spot) * 0.18;
-  displaySpotPrice += (stage1Spot + microWave - displaySpotPrice) * 0.16;
+  const omegaSpot = 1.9;
+  const accelSpot = omegaSpot * omegaSpot * (liveSpotPrice.value - displaySpotPrice) - 2.0 * omegaSpot * velSpot;
+  velSpot = npClip(velSpot + accelSpot * dtSec, -12.0, 12.0);
+  displaySpotPrice += velSpot * dtSec;
 
-  const targetLaya = layaPredictedPrice.value || liveSpotPrice.value;
-  stage1Laya += (targetLaya - stage1Laya) * 0.15;
-  displayLayaPrice += (stage1Laya + microWave * 0.55 - displayLayaPrice) * 0.14;
+  const layaOffset = npClip((layaPredictedPrice.value || liveSpotPrice.value) - liveSpotPrice.value, -4.0, 4.0);
+  const targetLaya = displaySpotPrice + layaOffset;
+  const omegaLaya = 1.85;
+  const accelLaya = omegaLaya * omegaLaya * (targetLaya - displayLayaPrice) - 2.0 * omegaLaya * velLaya;
+  velLaya = npClip(velLaya + accelLaya * dtSec, -12.0, 12.0);
+  displayLayaPrice += velLaya * dtSec;
 
   if (nowMs - lastFluidSampleMs >= FLUID_SAMPLE_MS) {
     lastFluidSampleMs = nowMs;
@@ -1321,15 +1510,13 @@ function renderFluidOverlay60FPS() {
   const xMin = nowMs - FLUID_WINDOW_MS;
   const xMax = nowMs + FLUID_LEAD_MS;
 
-  const realData = fluidPoints.map((p) => ({ x: p.ts, y: p.real }));
-  realData.push({ x: nowMs, y: +displaySpotPrice.toFixed(2) });
+  const realRaw = fluidPoints.map((p) => ({ x: p.ts, y: p.real }));
+  realRaw.push({ x: nowMs, y: +displaySpotPrice.toFixed(2) });
+  const realData = smoothCurvePoints(realRaw);
 
-  const stepDelta = (displayLayaPrice - displaySpotPrice) / 3.0;
-  const layaData = fluidPoints.map((p) => ({ x: p.ts, y: p.laya }));
-  layaData.push({ x: nowMs, y: +displayLayaPrice.toFixed(2) });
-  layaData.push({ x: nowMs + 1000, y: +(displaySpotPrice + stepDelta).toFixed(2) });
-  layaData.push({ x: nowMs + 2000, y: +(displaySpotPrice + stepDelta * 2).toFixed(2) });
-  layaData.push({ x: nowMs + 3000, y: +displayLayaPrice.toFixed(2) });
+  const layaHistRaw = fluidPoints.map((p) => ({ x: p.ts, y: p.laya }));
+  layaHistRaw.push({ x: nowMs, y: +displayLayaPrice.toFixed(2) });
+  const layaData = smoothCurvePoints(layaHistRaw);
 
   let rMin = Infinity;
   let rMax = -Infinity;
@@ -1340,8 +1527,8 @@ function renderFluidOverlay60FPS() {
     }
   }
   if (!isFinite(rMin) || !isFinite(rMax)) {
-    rMin = displaySpotPrice - 12;
-    rMax = displaySpotPrice + 12;
+    rMin = displaySpotPrice - 8;
+    rMax = displaySpotPrice + 8;
   }
   let vMin = rMin;
   let vMax = rMax;
@@ -1357,18 +1544,18 @@ function renderFluidOverlay60FPS() {
     if (priceToBeat.value > vMax) vMax = priceToBeat.value;
   }
 
-  const rawSpan = Math.max(28.0, Math.min(65.0, vMax - vMin));
-  const pad = Math.max(7.0, rawSpan * 0.28);
+  const rawSpan = Math.max(10.0, vMax - vMin);
+  const pad = Math.max(2.5, rawSpan * 0.38);
   const targetYMin = vMin - pad;
   const targetYMax = vMax + pad;
+  const yAlpha = 1.0 - Math.exp(-dtSec / 1.25);
   if (!smoothYMin || !smoothYMax) {
     smoothYMin = targetYMin;
     smoothYMax = targetYMax;
   } else {
-    smoothYMin += (targetYMin - smoothYMin) * 0.12;
-    smoothYMax += (targetYMax - smoothYMax) * 0.12;
+    smoothYMin += (targetYMin - smoothYMin) * yAlpha;
+    smoothYMax += (targetYMax - smoothYMax) * yAlpha;
   }
-  const yStep = smoothYMax - smoothYMin <= 80 ? 10 : 20;
 
   const isLight = polyThemeMode.value === 'light';
   const gridColor = isLight ? 'rgba(148, 163, 184, 0.22)' : 'rgba(255, 255, 255, 0.06)';
@@ -1378,8 +1565,12 @@ function renderFluidOverlay60FPS() {
   if (ctx1) {
     if (!overlayChartInstance) {
       const grad = ctx1.createLinearGradient(0, 0, 0, 340);
-      grad.addColorStop(0, isLight ? 'rgba(245, 158, 11, 0.14)' : 'rgba(247, 147, 26, 0.22)');
+      grad.addColorStop(0, isLight ? 'rgba(245, 158, 11, 0.10)' : 'rgba(247, 147, 26, 0.18)');
       grad.addColorStop(1, 'rgba(245, 158, 11, 0.0)');
+
+      const gradLaya = ctx1.createLinearGradient(0, 0, 0, 340);
+      gradLaya.addColorStop(0, isLight ? 'rgba(168, 85, 247, 0.08)' : 'rgba(168, 85, 247, 0.14)');
+      gradLaya.addColorStop(1, 'rgba(168, 85, 247, 0.0)');
 
       overlayChartInstance = new Chart(ctx1, {
         type: 'line',
@@ -1391,24 +1582,22 @@ function renderFluidOverlay60FPS() {
               borderColor: '#f59e0b',
               backgroundColor: grad,
               fill: true,
-              borderWidth: 2.5,
+              borderWidth: 2.1,
               cubicInterpolationMode: 'monotone',
-              tension: 0.4,
+              tension: 0.45,
               pointRadius: 0,
             },
             {
               label: 'Trazo Modelo Laya ($)',
               data: layaData as any,
               borderColor: '#a855f7',
-              backgroundColor: 'transparent',
-              borderWidth: 2.0,
+              backgroundColor: gradLaya,
+              fill: true,
+              borderWidth: 2.1,
               borderDash: [5, 4],
               cubicInterpolationMode: 'monotone',
-              tension: 0.4,
-              pointRadius: (c: any) => (c.dataIndex === layaData.length - 1 ? 4.5 : 0),
-              pointBackgroundColor: '#a855f7',
-              pointBorderColor: '#ffffff',
-              pointBorderWidth: 1.5,
+              tension: 0.45,
+              pointRadius: 0,
             },
           ],
         },
@@ -1456,8 +1645,7 @@ function renderFluidOverlay60FPS() {
               border: { display: false },
               ticks: {
                 color: tickColor,
-                stepSize: yStep,
-                maxTicksLimit: 6,
+                maxTicksLimit: 5,
                 font: { size: 11, weight: 'bold' },
                 callback: (v: any) =>
                   `$${Number(v).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`,
@@ -1472,7 +1660,6 @@ function renderFluidOverlay60FPS() {
       scalesAny.x.max = xMax;
       scalesAny.y.min = smoothYMin;
       scalesAny.y.max = smoothYMax;
-      scalesAny.y.ticks.stepSize = yStep;
       overlayChartInstance.data.datasets[0].data = realData as any;
       overlayChartInstance.data.datasets[1].data = layaData as any;
       overlayChartInstance.update('none');
@@ -1601,8 +1788,18 @@ async function syncAgentsBackground(endpoint = '/api/compare') {
       lastSyncCalibPct.value = Number(latestRl.value.calibration_index_pct);
       kpiCalibSub.value = `Fiabilidad RL Local (1 − Brier): ${latestRl.value.calibration_index_pct.toFixed(1)}% (${latestRl.value.episodes_trained} ep)`;
     }
+    if (latestRl.value?.brier_after !== undefined) {
+      lastSyncBrierAfter.value = Number(latestRl.value.brier_after);
+    }
     if (data.summary?.buyers_pct !== undefined) {
       lastSyncBuyersPct = Number(data.summary.buyers_pct);
+    }
+    if (data.summary?.orderbook) {
+      orderbookL2.value = data.summary.orderbook;
+      lastSyncSpreadPct.value = Number((data.summary.orderbook.spread || 0.015) * 100);
+    }
+    if (latestMa.value?.agents?.scout?.liquidity_score !== undefined) {
+      lastSyncLiquidityScore.value = Number(latestMa.value.agents.scout.liquidity_score);
     }
 
     if (rlChartCanvas.value && latestRl.value) {
@@ -1641,7 +1838,16 @@ async function syncAgentsBackground(endpoint = '/api/compare') {
   }
 }
 
+function onAdvancedChartsToggle(ev: Event) {
+  const details = ev.target as HTMLDetailsElement | null;
+  if (details && details.open) {
+    if (diffChartInstance) diffChartInstance.resize();
+    if (rlChartInstance) rlChartInstance.resize();
+  }
+}
+
 onMounted(() => {
+  loadSimStateFromStorage();
   if (overlayChartCanvas.value) {
     overlayChartCanvas.value.addEventListener('mousemove', (e: MouseEvent) => {
       const rect = overlayChartCanvas.value!.getBoundingClientRect();

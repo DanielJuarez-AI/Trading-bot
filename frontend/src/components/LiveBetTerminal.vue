@@ -3,34 +3,28 @@
     <div class="bet-header">
       <div>
         <h2>
-          🎰 Simulador de Apuestas en Tiempo Real (Dinero Ficticio &bull; Polymarket &amp; MEXC 5m)
+          🎯 Terminal Up / Down (Polymarket 5m)
           <span class="latency-pill">{{ latencyText }}</span>
           <span class="window-status-pill" :class="lastMinuteLocked ? 'window-locked' : 'window-open'">
             {{
               lastMinuteLocked
-                ? `🔒 ÚLTIMO MINUTO (${remainingWindowSec}s): APUESTAS DESHABILITADAS`
-                : `🟢 APUESTAS HABILITADAS (${remainingWindowSec}s restantes)`
+                ? `🔒 Bloqueado (${remainingWindowSec}s < 60s)`
+                : `🟢 Habilitado (${remainingWindowSec}s)`
             }}
           </span>
         </h2>
         <div class="dual-conf-bar">
-          <span class="conf-pill" :class="{ pass: point1ModelConfPct > 85 }">
-            Punto 1 (Modelo Calibrado): {{ point1ModelConfPct.toFixed(1) }}% {{ point1ModelConfPct > 85 ? '✔' : '(req >85%)' }}
-          </span>
-          <span class="conf-pill" :class="{ pass: point2RiskConfPct > 85 }">
-            Punto 2 (Riesgo &amp; Kelly): {{ point2RiskConfPct.toFixed(1) }}% {{ point2RiskConfPct > 85 ? '✔' : '(req >85%)' }}
-          </span>
           <span class="conf-pill" :class="{ pass: !lastMinuteLocked && dual85Passed }">
             {{
               lastMinuteLocked
-                ? 'Disparador Dual >85%: BLOQUEADO (<60s)'
+                ? 'Dual >85%: Bloqueado (<60s)'
                 : dual85Passed
-                  ? 'Disparador Dual >85%: ACTIVO (OPERANDO)'
-                  : 'Disparador Dual >85%: EN ESPERA'
+                  ? 'Dual >85%: Activo ✔'
+                  : 'Dual >85%: En espera'
             }}
           </span>
         </div>
-        <p style="font-size: 0.75rem; color: #94a3b8; margin-top: 4px" v-html="helperNotice"></p>
+        <p style="font-size: 0.74rem; color: #94a3b8; margin-top: 4px" v-html="helperNotice"></p>
       </div>
       <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap">
         <button

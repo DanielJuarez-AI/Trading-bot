@@ -45,29 +45,6 @@ export interface AgentPortfolioState {
   updated_at: string;
 }
 
-export interface StrategyMetrics {
-  strategy: string;
-  initial_capital_usdc: number;
-  final_equity_usdc: number;
-  net_return_usdc: number;
-  net_return_pct: number;
-  max_drawdown_pct: number;
-  win_rate_pct: number;
-  operations_count: number;
-  rejected_actions: number;
-  mean_latency_ms: number;
-  equity_curve: number[];
-}
-
-export interface ErrorScenarioResult {
-  scenario_code: string;
-  handled_correctly: boolean;
-  agent_response: string;
-  message: string;
-  retries_attempted?: number;
-  backoff_schedule?: string;
-}
-
 export interface DecisionRecord {
   decision_id: number;
   cycle_num: number;
