@@ -1528,7 +1528,10 @@
       <aside class="poly-right-col" id="bettingTerminalSection">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
           <span style="font-size:0.9rem;font-weight:800;color:#f8fafc;">🎯 Terminal Up / Down</span>
-          <span class="latency-pill" id="latencyBadge">⚡ LATENCIA: ~1ms</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" id="btnSoundToggle" onclick="window.toggleTradeSound()" style="background:rgba(16,185,129,0.14);color:#34d399;border:1px solid rgba(16,185,129,0.45);border-radius:999px;padding:3px 9px;font-size:0.7rem;font-weight:700;cursor:pointer;" title="Activar o silenciar alertas sonoras de apertura y cierre">🔊 Sonido ON</button>
+            <span class="latency-pill" id="latencyBadge">⚡ LATENCIA: ~1ms</span>
+          </div>
         </div>
 
         <div class="terminal-status-row">
@@ -2019,6 +2022,95 @@
     let latestOfficeDesk = null;
     let currentKellyFractionPct = 0.0;
     const SIM_STORAGE_KEY = 'laya_poly_sim_state_v1';
+    const SOUND_STORAGE_KEY = 'laya_sound_enabled_v1';
+    let soundAlertsEnabled = true;
+    try {
+      const savedSound = localStorage.getItem(SOUND_STORAGE_KEY);
+      if (savedSound === 'false') soundAlertsEnabled = false;
+    } catch (_) {}
+    let lastAutoCloseMs = 0;
+    let tradeAudioCtx = null;
+
+    function _getAudioCtx() {
+      if (!tradeAudioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) tradeAudioCtx = new AudioCtx();
+      }
+      if (tradeAudioCtx && tradeAudioCtx.state === 'suspended') {
+        tradeAudioCtx.resume().catch(() => {});
+      }
+      return tradeAudioCtx;
+    }
+
+    function _unlockAudioOnce() {
+      try {
+        _getAudioCtx();
+      } catch (_) {}
+    }
+    document.addEventListener('pointerdown', _unlockAudioOnce, { passive: true });
+    document.addEventListener('keydown', _unlockAudioOnce, { passive: true });
+
+    function _updateSoundButtonUI() {
+      const btn = document.getElementById('btnSoundToggle');
+      if (!btn) return;
+      if (soundAlertsEnabled) {
+        btn.textContent = '🔊 Sonido ON';
+        btn.style.background = 'rgba(16,185,129,0.14)';
+        btn.style.color = '#34d399';
+        btn.style.borderColor = 'rgba(16,185,129,0.45)';
+      } else {
+        btn.textContent = '🔇 Mudo';
+        btn.style.background = 'rgba(100,116,139,0.16)';
+        btn.style.color = '#94a3b8';
+        btn.style.borderColor = 'rgba(148,163,184,0.35)';
+      }
+    }
+    _updateSoundButtonUI();
+
+    window.playTradeSound = function(kind = 'OPEN') {
+      if (!soundAlertsEnabled) return;
+      try {
+        const ctx = _getAudioCtx();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const scheduleTone = (freq, startOffset, duration, gainPeak = 0.09, wave = 'triangle') => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = wave;
+          osc.frequency.setValueAtTime(freq, now + startOffset);
+          gain.gain.setValueAtTime(0.0001, now + startOffset);
+          gain.gain.linearRampToValueAtTime(gainPeak, now + startOffset + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + startOffset);
+          osc.stop(now + startOffset + duration + 0.02);
+        };
+
+        if (kind === 'OPEN') {
+          scheduleTone(523.25, 0.00, 0.11, 0.08, 'triangle'); // C5
+          scheduleTone(783.99, 0.09, 0.14, 0.09, 'triangle'); // G5
+        } else if (kind === 'CLOSE_WIN') {
+          scheduleTone(587.33, 0.00, 0.10, 0.08, 'triangle'); // D5
+          scheduleTone(739.99, 0.09, 0.10, 0.085, 'triangle'); // F#5
+          scheduleTone(987.77, 0.18, 0.18, 0.10, 'sine');     // B5
+        } else {
+          scheduleTone(440.00, 0.00, 0.12, 0.07, 'sine');     // A4
+          scheduleTone(329.63, 0.11, 0.16, 0.07, 'sine');     // E4
+        }
+      } catch (_) {}
+    };
+
+    window.toggleTradeSound = function() {
+      soundAlertsEnabled = !soundAlertsEnabled;
+      try {
+        localStorage.setItem(SOUND_STORAGE_KEY, String(soundAlertsEnabled));
+      } catch (_) {}
+      _updateSoundButtonUI();
+      if (soundAlertsEnabled) {
+        window.playTradeSound('OPEN');
+      }
+    };
 
     window.switchWorkspaceTab = function(tabName) {
       document.querySelectorAll('.ws-tab-btn').forEach(btn => {
@@ -2426,6 +2518,7 @@
       if (currentWindowStartBucket !== 0 && bucket !== currentWindowStartBucket) {
         currentWindowStartBucket = bucket;
         autoOperatedWindowBucket = 0;
+        lastAutoCloseMs = 0;
         isLastMinuteLocked = false;
         // Liquidar oficialmente al cierre de la vela de 5 minutos ($1.00/share si gana, $0.00 si pierde)
         if (activeVirtualBet) {
@@ -2560,7 +2653,9 @@
       currentSellersPct = +(100.0 - currentBuyersPct).toFixed(1);
 
       // Operación automática cuando Punto 1 > 85% y Punto 2 > 85% fuera del último minuto (<60s)
-      if (!isLastMinuteLocked && dual85Passed && !activeVirtualBet && currentWindowStartBucket !== 0 && autoOperatedWindowBucket !== currentWindowStartBucket && virtualBankroll >= 1.0) {
+      const cooldownOk = lastAutoCloseMs === 0 || (getAtomicNowMs() - lastAutoCloseMs) >= 12000;
+      const canEnterWindow = (autoOperatedWindowBucket !== currentWindowStartBucket) || (lastAutoCloseMs > 0 && cooldownOk);
+      if (!isLastMinuteLocked && dual85Passed && !activeVirtualBet && currentWindowStartBucket !== 0 && canEnterWindow && cooldownOk && virtualBankroll >= 1.0) {
         autoOperatedWindowBucket = currentWindowStartBucket;
         openVirtualBet('kelly');
       }
@@ -2590,6 +2685,38 @@
         b.floating_pnl = fpnl;
         b.floating_roi = froi;
         b.winning_now = winningVsBeat;
+        b.peak_pnl = Math.max(b.peak_pnl || 0, fpnl);
+        b.peak_roi = Math.max(b.peak_roi || 0, froi);
+
+        // Cierre Autónomo Intra-Ventana: el agente decide cerrar antes de 5m para asegurar ganancias (grandes o pequeñas) o cortar reversión
+        const holdSec = Math.max(0, (getAtomicNowMs() - (b.opened_ms || getAtomicNowMs())) / 1000.0);
+        if (holdSec >= 1.0) {
+          let autoEarlyCloseReason = '';
+          if (fpnl >= 0.30 || froi >= 3.0) {
+            autoEarlyCloseReason = 'TAKE-PROFIT IA';
+          } else if (
+            fpnl >= 0.04
+            && froi > 0.15
+            && (holdSec >= 12.0 || layaTrend !== b.direction || point1ModelConfPct < 82.0 || remainingWindowSec <= 75)
+          ) {
+            autoEarlyCloseReason = 'GANANCIA ASEGURADA IA';
+          } else if ((b.peak_roi || 0) >= 1.5 && fpnl > 0 && froi <= (b.peak_roi || 0) * 0.65) {
+            autoEarlyCloseReason = 'TRAILING PROFIT IA';
+          } else if (
+            fpnl > 0
+            && latestOfficeDesk
+            && latestOfficeDesk.qwen_brain
+            && latestOfficeDesk.qwen_brain.action === 'SELL'
+          ) {
+            autoEarlyCloseReason = 'CIERRE CIO QWEN';
+          } else if (holdSec >= 20.0 && layaTrend !== b.direction && point1ModelConfPct > 84.0 && froi <= -7.5) {
+            autoEarlyCloseReason = 'STOP REVERSIÓN IA';
+          }
+
+          if (autoEarlyCloseReason) {
+            settleVirtualBet(true, autoEarlyCloseReason);
+          }
+        }
       }
     }
 
@@ -3019,6 +3146,7 @@
       if (currentWindowStartBucket !== 0 && currentBucketNow !== currentWindowStartBucket) {
         currentWindowStartBucket = currentBucketNow;
         autoOperatedWindowBucket = 0;
+        lastAutoCloseMs = 0;
         isLastMinuteLocked = false;
         if (activeVirtualBet) {
           settleVirtualBet(false);
@@ -3125,6 +3253,7 @@
         activeVirtualBet.stake_usd = totalStake;
         activeVirtualBet.shares = totalShares;
         activeVirtualBet.entry_ask_cents = Math.round((totalStake / totalShares) * 100);
+        if (!activeVirtualBet.opened_ms) activeVirtualBet.opened_ms = getAtomicNowMs();
       } else {
         // Si tenía una posición contraria abierta y cambia de lado, primero vende la anterior al Bid actual (con spread real)
         if (activeVirtualBet) {
@@ -3133,6 +3262,7 @@
         activeVirtualBet = {
           id: `BET-${String(betSeq++).padStart(3, '0')}`,
           opened_at: new Date(getAtomicNowMs()).toLocaleTimeString(),
+          opened_ms: getAtomicNowMs(),
           direction: dir,
           entry_ask_cents: askCents,
           current_bid_cents: Math.max(1, askCents - 1.5),
@@ -3142,6 +3272,8 @@
           mark_value_usd: +(newShares * (Math.max(1, askCents - 1.5) / 100.0)).toFixed(2),
           floating_pnl: -+(stake * 0.02).toFixed(2),
           floating_roi: -2.0,
+          peak_pnl: 0.0,
+          peak_roi: 0.0,
           winning_now: dir === 'UP' ? (liveSpotPrice >= priceToBeat) : (liveSpotPrice < priceToBeat)
         };
       }
@@ -3151,6 +3283,7 @@
         notice.innerHTML = `✅ <strong>Orden Ejecutada (${activeVirtualBet.id}):</strong> Se descontaron <strong>$${stake.toFixed(2)}</strong> de tu caja. Compraste <strong>${newShares.toFixed(2)} shares ${dir}</strong> a ${askCents}¢.`;
       }
 
+      if (window.playTradeSound) window.playTradeSound('OPEN');
       spawnFloatingBubble(Math.round(stake), dir === 'UP');
       saveSimStateToStorage();
       fetch('/api/bet_now').catch(() => {});
@@ -3159,80 +3292,94 @@
       renderTradesAndEquity();
     }
 
-    function settleVirtualBet(isEarlyCashout = false) {
-      if (!activeVirtualBet) return;
-      const b = activeVirtualBet;
-      recomputeLayaRealtime();
+    let isSettlingVirtualBet = false;
+    function settleVirtualBet(isEarlyCashout = false, autoCloseReason = '') {
+      if (!activeVirtualBet || isSettlingVirtualBet) return;
+      isSettlingVirtualBet = true;
+      try {
+        const b = activeVirtualBet;
+        if (!autoCloseReason) {
+          recomputeLayaRealtime();
+        }
 
-      let payoutUsd = 0.0;
-      let pnl = 0.0;
-      let roi = 0.0;
-      let won = false;
-      let outcomeLabel = '';
+        let payoutUsd = 0.0;
+        let pnl = 0.0;
+        let roi = 0.0;
+        let won = false;
+        let outcomeLabel = '';
 
-      if (isEarlyCashout) {
-        // VENTA ANTICIPADA EN EL CLOB (Cashout antes de los 5m):
-        // Se vende al precio Bid actual (que incluye el costo del spread Bid-Ask; si vendes al instante pierdes el spread)
-        payoutUsd = +(b.mark_value_usd !== undefined ? b.mark_value_usd : (b.shares * (b.current_bid_cents / 100.0))).toFixed(2);
-        pnl = +(payoutUsd - b.stake_usd).toFixed(2);
-        roi = +((pnl / b.stake_usd) * 100).toFixed(2);
-        won = pnl > 0;
-        outcomeLabel = won ? 'CASHOUT (+)' : 'CASHOUT (-)';
-      } else {
-        // LIQUIDACIÓN OFICIAL AL CIERRE DE LA VELA DE 5 MINUTOS (00:00):
-        // Opción binaria todo o nada: paga $1.00 por share si acertó respecto a Price To Beat, o $0.00 si falló
-        won = b.direction === 'UP'
-          ? (liveSpotPrice >= priceToBeat)
-          : (liveSpotPrice < priceToBeat);
-
-        if (won) {
-          payoutUsd = +(b.shares * 1.00).toFixed(2);
+        if (isEarlyCashout) {
+          // VENTA ANTICIPADA EN EL CLOB (Cierre autónomo del agente o Cashout manual):
+          payoutUsd = +(b.mark_value_usd !== undefined ? b.mark_value_usd : (b.shares * (b.current_bid_cents / 100.0))).toFixed(2);
           pnl = +(payoutUsd - b.stake_usd).toFixed(2);
           roi = +((pnl / b.stake_usd) * 100).toFixed(2);
-          outcomeLabel = 'GANADA (5m)';
+          won = pnl > 0;
+          outcomeLabel = autoCloseReason || (won ? 'CASHOUT (+)' : 'CASHOUT (-)');
         } else {
-          payoutUsd = 0.0;
-          pnl = -b.stake_usd;
-          roi = -100.0;
-          outcomeLabel = 'PERDIDA (5m)';
+          // LIQUIDACIÓN OFICIAL AL CIERRE DE LA VELA DE 5 MINUTOS (00:00):
+          won = b.direction === 'UP'
+            ? (liveSpotPrice >= priceToBeat)
+            : (liveSpotPrice < priceToBeat);
+
+          if (won) {
+            payoutUsd = +(b.shares * 1.00).toFixed(2);
+            pnl = +(payoutUsd - b.stake_usd).toFixed(2);
+            roi = +((pnl / b.stake_usd) * 100).toFixed(2);
+            outcomeLabel = 'GANADA (5m)';
+          } else {
+            payoutUsd = 0.0;
+            pnl = -b.stake_usd;
+            roi = -100.0;
+            outcomeLabel = 'PERDIDA (5m)';
+          }
         }
-      }
 
-      if (won) sessionWins += 1;
-      else sessionLosses += 1;
+        if (won) sessionWins += 1;
+        else sessionLosses += 1;
 
-      // Acreditar el pago recibido a la caja disponible (el stake ya se había descontado al abrir)
-      virtualBankroll = +(virtualBankroll + payoutUsd).toFixed(2);
-      equityCurvePoints.push(virtualBankroll);
+        virtualBankroll = +(virtualBankroll + payoutUsd).toFixed(2);
+        equityCurvePoints.push(virtualBankroll);
 
-      virtualTradesHistory.unshift({
-        id: b.id,
-        time: new Date(getAtomicNowMs()).toLocaleTimeString(),
-        direction: b.direction,
-        btc_move: `$${b.entry_btc.toLocaleString()} → $${liveSpotPrice.toLocaleString()}`,
-        conf: (layaConfidence * 100).toFixed(1),
-        stake: b.stake_usd,
-        outcome: outcomeLabel,
-        roi: roi,
-        pnl: pnl,
-        bankroll: virtualBankroll
-      });
+        virtualTradesHistory.unshift({
+          id: b.id,
+          time: new Date(getAtomicNowMs()).toLocaleTimeString(),
+          direction: b.direction,
+          btc_move: `$${b.entry_btc.toLocaleString()} → $${liveSpotPrice.toLocaleString()}`,
+          conf: (layaConfidence * 100).toFixed(1),
+          stake: b.stake_usd,
+          outcome: outcomeLabel,
+          roi: roi,
+          pnl: pnl,
+          bankroll: virtualBankroll
+        });
 
-      const notice = document.getElementById('betHelperNotice');
-      if (notice) {
-        const sign = pnl >= 0 ? '+' : '';
-        notice.innerHTML = `🏁 <strong>${b.id} Liquidada (${outcomeLabel}):</strong> Retorno recibido: <strong>$${payoutUsd.toFixed(2)}</strong> (PnL: <strong>${sign}$${pnl.toFixed(2)}</strong> | Nueva Caja: <strong>$${virtualBankroll.toFixed(2)}</strong>).`;
-      }
+        const notice = document.getElementById('betHelperNotice');
+        if (notice) {
+          const sign = pnl >= 0 ? '+' : '';
+          if (autoCloseReason) {
+            notice.innerHTML = `⚡ <strong>Cierre Autónomo del Agente (${outcomeLabel} &bull; ${b.id}):</strong> Retorno: <strong>$${payoutUsd.toFixed(2)}</strong> (PnL: <strong>${sign}$${pnl.toFixed(2)}</strong> | Nueva Caja: <strong>$${virtualBankroll.toFixed(2)}</strong>).`;
+          } else {
+            notice.innerHTML = `🏁 <strong>${b.id} Liquidada (${outcomeLabel}):</strong> Retorno recibido: <strong>$${payoutUsd.toFixed(2)}</strong> (PnL: <strong>${sign}$${pnl.toFixed(2)}</strong> | Nueva Caja: <strong>$${virtualBankroll.toFixed(2)}</strong>).`;
+          }
+        }
 
-      activeVirtualBet = null;
-      saveSimStateToStorage();
-      fetch('/api/settle_now').catch(() => {});
-      updateFastDOM('SETTLED');
-      renderTradesAndEquity();
-      renderL2AndEdgeSection(true);
+        if (window.playTradeSound) window.playTradeSound(won ? 'CLOSE_WIN' : 'CLOSE_LOSS');
+        if (isEarlyCashout) {
+          lastAutoCloseMs = getAtomicNowMs();
+        }
 
-      if (!isEarlyCashout && !isLastMinuteLocked && document.getElementById('autoBetCheck').checked) {
-        setTimeout(() => openVirtualBet('kelly'), 400);
+        activeVirtualBet = null;
+        saveSimStateToStorage();
+        fetch('/api/settle_now').catch(() => {});
+        updateFastDOM('SETTLED');
+        renderTradesAndEquity();
+        renderL2AndEdgeSection(true);
+
+        if (!isEarlyCashout && !isLastMinuteLocked && document.getElementById('autoBetCheck').checked) {
+          setTimeout(() => openVirtualBet('kelly'), 400);
+        }
+      } finally {
+        isSettlingVirtualBet = false;
       }
     }
 
@@ -4266,6 +4413,8 @@
 
       let statePayload = null;
       let noticeText = '';
+      let prevPaperShares = null;
+      let prevPaperNetPnl = 0.0;
 
       function escHtml(s) {
         return String(s == null ? '' : s)
@@ -4310,6 +4459,18 @@
           const res = await fetch('/api/final_agent/status', { credentials: 'same-origin' });
           if (!res.ok) return;
           statePayload = await res.json();
+          const stNow = (statePayload && statePayload.agent_state) || {};
+          const curShares = Number(stNow.position_shares || 0);
+          const curPnl = Number(stNow.net_pnl_usdc || 0);
+          if (prevPaperShares !== null) {
+            if (prevPaperShares <= 0 && curShares > 0) {
+              if (window.playTradeSound) window.playTradeSound('OPEN');
+            } else if (prevPaperShares > 0 && curShares <= 0) {
+              if (window.playTradeSound) window.playTradeSound(curPnl >= prevPaperNetPnl ? 'CLOSE_WIN' : 'CLOSE_LOSS');
+            }
+          }
+          prevPaperShares = curShares;
+          prevPaperNetPnl = curPnl;
           syncOfficeConfElements(statePayload);
           renderPanel();
         } catch (err) {

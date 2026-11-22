@@ -281,8 +281,18 @@ class PolymarketFinalAgentEngine:
         edge_prob = (latest_conf - 0.50) * 0.14 + float(poly_momentum[-1]) * 0.35
         forecast_poly_prob = round(float(np.clip(poly_clob_prob + edge_prob, 0.03, 0.97)), 4)
 
+        state_now = self.db.get_state()
+        pos_shares_now = float(state_now.get("position_shares", 0.0))
+        avg_entry_now = float(state_now.get("avg_entry_prob", 0.0))
+
         opt_th = float(self.rl_agent.optimal_threshold)
-        if forecast_poly_prob >= poly_clob_prob + 0.008 and latest_conf >= opt_th:
+        if pos_shares_now > 0 and (
+            poly_clob_prob > avg_entry_now + 0.002
+            or forecast_poly_prob < poly_clob_prob - 0.005
+            or latest_conf < 0.50
+        ):
+            model_signal = "SELL"
+        elif forecast_poly_prob >= poly_clob_prob + 0.008 and latest_conf >= opt_th:
             model_signal = "BUY"
         elif forecast_poly_prob < poly_clob_prob - 0.010 or latest_conf < 0.48:
             model_signal = "SELL"
@@ -304,7 +314,6 @@ class PolymarketFinalAgentEngine:
         )
 
         # Punto 2: Confianza Determinista de Riesgo & Tamaño Kelly (exposición, pérdida diaria y edge neto CLOB)
-        state_now = self.db.get_state()
         max_exp_pct = float(self.risk_config.get("max_exposure_pct", 20.0))
         max_loss_usdc = float(self.risk_config.get("max_daily_loss_usdc", 2500.0))
         cur_exp_pct = float(state_now.get("exposure_pct", 0.0))
@@ -927,9 +936,16 @@ class PolymarketFinalAgentEngine:
         llm_action = proposal["action"]
         llm_justification = proposal["justification"]
 
-        # Paso 5: Aplicar controles deterministas de riesgo (incluyendo >85% dual y bloqueo último minuto <60s)
+        # Paso 5: Aplicar controles deterministas de riesgo (incluyendo >85% dual, cierre anticipado por ganancia y bloqueo <60s)
         effective_action = llm_action
-        if llm_action == "HOLD" and step2_forecast.get("dual_85_passed") and not window_timing["last_minute_locked"] and current_state["position_shares"] == 0:
+        pos_shares_open = float(current_state.get("position_shares", 0.0))
+        avg_entry_open = float(current_state.get("avg_entry_prob", 0.0))
+        if pos_shares_open > 0 and (
+            clean_poly_prob > avg_entry_open + 0.002
+            or step2_forecast.get("model_signal") == "SELL"
+        ):
+            effective_action = "SELL"
+        elif llm_action == "HOLD" and step2_forecast.get("dual_85_passed") and not window_timing["last_minute_locked"] and pos_shares_open == 0:
             effective_action = "BUY"
 
         risk_eval = self.evaluate_deterministic_risk(

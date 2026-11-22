@@ -586,6 +586,10 @@ class PrivateOllamaGateway:
             "\"regime\" (TRENDING|SIDEWAYS|VOLATILE), \"note\" (frase corta en espanol)."
         )
 
+        pos_shares = float(safe_obs.get("position_shares", 0.0))
+        avg_entry_prob = float(safe_obs.get("avg_entry_prob", poly_prob))
+        unrealized_edge_pct = round((poly_prob - avg_entry_prob) * 100.0, 2) if pos_shares > 0 else 0.0
+
         laya2_payload = {
             "poly_clob_prob": round(poly_prob, 4),
             "edge_pct": edge_pct,
@@ -594,6 +598,10 @@ class PrivateOllamaGateway:
             "exposure_pct": round(exposure_pct, 2),
             "base_risk_conf_pct": round(base_p2, 1),
         }
+        if pos_shares > 0:
+            laya2_payload["position_shares"] = round(pos_shares, 2)
+            laya2_payload["avg_entry_prob"] = round(avg_entry_prob, 4)
+            laya2_payload["unrealized_edge_pct"] = unrealized_edge_pct
         laya2_sys = (
             "Eres Laya-2, Analista de Riesgo y Libro CLOB Polymarket. Responde SOLO JSON con 4 llaves: "
             "\"execution_status\" (OPTIMAL|CAUTIOUS|BLOCKED), \"confidence_pct\" (numero 0-100), "
@@ -797,8 +805,10 @@ class PrivateOllamaGateway:
                     "content": (
                         "Eres Qwen, el Cerebro Director de Inversiones (CIO) de una Oficina Quant para Polymarket (POLY-BTC-5M). "
                         "Recibes los dictámenes de tus dos analistas Laya-1 (Señal y Flujo) y Laya-2 (Microestructura CLOB y Riesgo) "
-                        "en `office_reports`, junto con el estado del portafolio. Sintetiza ambos reportes, resuelve conflictos y "
-                        "responde EXCLUSIVAMENTE con un objeto JSON válido con exactamente 4 llaves de tipo string: "
+                        "en `office_reports`, junto con el estado del portafolio. Tienes la responsabilidad autónoma de decidir cuándo "
+                        "cerrar una operación abierta (SELL) sin esperar los 5 minutos completos, buscando asegurar ganancias sin importar "
+                        "si son grandes o pequeñas cuando `position_shares > 0` y existe ganancia flotante o pérdida de momentum. Sintetiza "
+                        "ambos reportes, resuelve conflictos y responde EXCLUSIVAMENTE con un objeto JSON válido con exactamente 4 llaves de tipo string: "
                         "\"action\" (solo BUY, HOLD o SELL), \"symbol\" (exactamente POLY-BTC-5M), "
                         "\"candle_date\" (copia exacta del campo candle_date recibido en formato ISO-8601 UTC) y "
                         "\"justification\" (síntesis ejecutiva breve en español citando explícitamente a Laya-1 y Laya-2, máx 240 chars). "
