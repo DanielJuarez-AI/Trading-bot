@@ -477,47 +477,6 @@ class PolymarketSQLitePersistence:
                 ).fetchall()
             return list(reversed([dict(r) for r in rows]))
 
-    def simulate_backend_restart_recovery(self) -> Dict[str, Any]:
-        """
-        Simula y verifica el Escenario de Error #8: Reinicio del Backend.
-        Cierra/reabre la conexión SQLite, incrementa el contador de recuperaciones,
-        verifica integridad de velas procesadas, saldo y posición sin duplicar operaciones.
-        """
-        with self._lock, self._connect() as conn:
-            state = dict(conn.execute("SELECT * FROM agent_state WHERE id = 1").fetchone())
-            candles_count = conn.execute("SELECT COUNT(*) AS c FROM processed_candles").fetchone()["c"]
-            decisions_count = conn.execute("SELECT COUNT(*) AS c FROM agent_decisions").fetchone()["c"]
-            orders_count = conn.execute("SELECT COUNT(*) AS c FROM paper_orders").fetchone()["c"]
-            recoveries = int(state.get("restart_recoveries", 0)) + 1
-            now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            conn.execute(
-                "UPDATE agent_state SET restart_recoveries = ?, updated_at = ? WHERE id = 1",
-                (recoveries, now_iso),
-            )
-            conn.commit()
-
-        self.log_error(
-            scenario_code="BACKEND_RESTART",
-            severity="INFO",
-            component="SQLitePersistenceEngine",
-            message=(
-                f"Estado recuperado tras reinicio (#{recoveries}): "
-                f"Efectivo=${state['cash_usdc']:,.2f} USDC, Posición={state['position_shares']:,.2f} shares, "
-                f"{candles_count} velas indexadas con idempotencia activa (0 operaciones duplicadas)."
-            ),
-            retries_attempted=0,
-            backoff_schedule="N/A (Recuperación transaccional WAL)",
-            agent_action_taken="STATE_RESTORED_WITHOUT_DUPLICATES",
-            details={
-                "cash_usdc": state["cash_usdc"],
-                "position_shares": state["position_shares"],
-                "processed_candles_count": candles_count,
-                "decisions_count": decisions_count,
-                "orders_count": orders_count,
-            },
-        )
-        return self.get_state()
-
     def reset_portfolio(self, clear_replay: bool = False) -> Dict[str, Any]:
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         with self._lock, self._connect() as conn:

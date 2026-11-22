@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 import numpy as np
 
+import ollama_gateway
 from ollama_gateway import PrivateOllamaGateway, load_server_env
 from persistence_db import PolymarketSQLitePersistence
 from rl_agent import LayaRLAgent
@@ -16,15 +17,14 @@ load_server_env()
 
 class PolymarketFinalAgentEngine:
     """
-    Agente Financiero de IA para Polymarket (Secciones 14, 15 y 16 de la Rúbrica Final).
+    Agente Financiero de IA para Polymarket (BTC Up/Down 5m).
     Implementa:
-    - Ciclo obligatorio de 7 pasos sobre velas cerradas de 5m y libro CLOB de Polymarket.
+    - Ciclo de decisión sobre velas cerradas de 5m y libro CLOB de Polymarket.
     - Capital inicial de 50,000.00 USDC, costo de 0.0% por compra o venta, sin apalancamiento ni cortos.
     - Controles deterministas de riesgo (exposición máxima, pérdida diaria máxima, antigüedad máxima).
+    - Umbral dual de confianza (>85% en Punto 1 y Punto 2) y bloqueo del último minuto (<60s).
     - Gateway privado autenticado hacia Ollama local (100% local, cero nube).
-    - Persistencia SQLite con idempotencia estricta y recuperación ante reinicios.
-    - Demostración de los 9 escenarios de error obligatorios y los >=20 ciclos válidos.
-    - Evaluación comparativa: Estrategia Modelo sin LLM vs. Agente con LLM vs. Comprar y Mantener.
+    - Persistencia SQLite con idempotencia estricta.
     """
 
     def __init__(
@@ -50,8 +50,6 @@ class PolymarketFinalAgentEngine:
 
         self.symbol = str(os.environ.get("POLYMARKET_SYMBOL", "POLY-BTC-5M"))
         self.last_cycle_report: Optional[Dict[str, Any]] = None
-        self.last_comparison_report: Optional[Dict[str, Any]] = None
-        self.last_error_suite_report: Optional[Dict[str, Any]] = None
 
     @staticmethod
     def _load_json(path: str) -> Dict[str, Any]:
@@ -97,38 +95,15 @@ class PolymarketFinalAgentEngine:
         poly_clob_prob: float,
         now_utc_sec: Optional[float] = None,
         symbol: str = "POLY-BTC-5M",
-        simulate_stale_data: bool = False,
-        simulate_api_timeout: bool = False,
         fetch_retry_fn: Optional[Callable[[], List[Any]]] = None,
     ) -> Tuple[bool, Dict[str, Any], str]:
         """
-        Paso 1 del Ciclo Obligatorio:
+        Paso 1 del Ciclo:
         Consultar velas cerradas y validar activo, frecuencia (5m), orden de fechas y antigüedad.
         No usar una vela aún abierta como si fuera definitiva.
         """
         max_retries = 3
         backoff = [0.2, 0.4, 0.8]
-
-        if simulate_api_timeout:
-            for s in backoff:
-                time.sleep(s * 0.25)
-            backoff_str = ", ".join(f"{s}s" for s in backoff)
-            msg = (
-                f"API de Polymarket/CLOB sin respuesta o con límite de solicitudes (HTTP 429) tras "
-                f"{max_retries} reintentos con espera creciente ({backoff_str}). Se pausan nuevas decisiones."
-            )
-            self.db.update_state(status="PAUSED")
-            self.db.log_error(
-                scenario_code="API_TIMEOUT_OR_RATE_LIMIT",
-                severity="CRITICAL",
-                component="PolymarketMarketDataClient",
-                message=msg,
-                retries_attempted=max_retries,
-                backoff_schedule=backoff_str,
-                agent_action_taken="PAUSE_DECISIONS",
-                details={"symbol": symbol, "http_status": 429},
-            )
-            return False, {"error_code": "API_TIMEOUT_OR_RATE_LIMIT"}, msg
 
         klines = raw_klines
         if not klines and fetch_retry_fn is not None:
@@ -196,8 +171,6 @@ class PolymarketFinalAgentEngine:
 
         last_open_sec, last_close_sec, _ = closed_klines[-1]
         data_age_sec = round(max(0.0, now_sec - float(last_close_sec)), 2)
-        if simulate_stale_data:
-            data_age_sec = 985.0  # > max_data_age_sec (360s)
 
         max_age_sec = float(self.risk_config.get("max_data_age_sec", 360.0))
         if data_age_sec > max_age_sec:
@@ -917,7 +890,7 @@ class PolymarketFinalAgentEngine:
 
         current_state = self.db.get_state()
 
-        # Paso 3 y 4: Consultar Ollama Local por Gateway Privado y validar JSON
+        # Paso 3 y 4: Consultar Ollama Local por Gateway Privado (Oficina Quant: 2x laya + Cerebro Qwen) y validar JSON
         structured_obs = {
             "symbol": self.symbol,
             "market_question": market_question,
@@ -928,6 +901,10 @@ class PolymarketFinalAgentEngine:
             "model_forecast_prob": step2_forecast["model_forecast_prob"],
             "model_forecast_btc": step2_forecast["model_forecast_btc"],
             "model_confidence": step2_forecast["model_confidence"],
+            "point1_model_confidence_pct": step2_forecast["point1_model_confidence_pct"],
+            "point2_risk_confidence_pct": step2_forecast["point2_risk_confidence_pct"],
+            "remaining_window_sec": effective_rem_sec,
+            "exposure_pct": current_state.get("exposure_pct", 0.0),
             "optimal_threshold": step2_forecast["optimal_threshold"],
             "indicators": step2_forecast["indicators"],
             "position_shares": current_state["position_shares"],
@@ -1062,6 +1039,7 @@ class PolymarketFinalAgentEngine:
                 "proposal": proposal,
                 "raw_json": llm_res["raw_json"],
                 "tools_granted": llm_res["tools_granted"],
+                "office_desk": llm_res.get("office_desk", {}),
             },
             "risk": risk_eval,
             "window_timing": window_timing,
@@ -1166,498 +1144,9 @@ class PolymarketFinalAgentEngine:
         )
         return {"ok": False, "blocked": True, "error_code": "REAL_ORDER_BLOCKED", "message": msg}
 
-    # =========================================================================
-    # DEMOSTRACIÓN DE >= 20 CICLOS VÁLIDOS DE DECISIÓN (REPLAY SEPARADO DE LIVE)
-    # =========================================================================
-    def run_20_replay_cycles(self, raw_klines: List[Any], num_cycles: int = 22) -> Dict[str, Any]:
-        """
-        Sección 16 de la Rúbrica:
-        'Demuestren al menos 20 ciclos válidos de decisión... Si usan repeticiones históricas,
-        identifíquenlas como replay y separen sus resultados de la conexión actual. No aceleren
-        artificialmente la frecuencia del modelo para aparentar observaciones nuevas.'
-        """
-        prev_state = self.db.get_state()
-        self.db.update_state(status="RUNNING")
-
-        total_k = len(raw_klines)
-        cycles_to_run = max(20, min(num_cycles, total_k - 20))
-        start_idx = total_k - cycles_to_run - 1
-
-        executed_cycles = []
-        for idx in range(start_idx, total_k - 1):
-            window_klines = raw_klines[: idx + 1]
-            k_curr = window_klines[-1]
-            t_open_sec = int(k_curr[0]) // 1000 if int(k_curr[0]) > 10_000_000_000 else int(k_curr[0])
-            sim_now_sec = float(t_open_sec + 305)  # 5 segundos después del cierre real de esa vela de 5m
-
-            # Probabilidad histórica del contrato en esa ventana
-            o_p = float(k_curr[1])
-            c_p = float(k_curr[4])
-            ret_5m = (c_p - o_p) / max(1.0, o_p)
-            hist_poly_prob = float(np.clip(0.50 + ret_5m * 85.0, 0.12, 0.88))
-
-            cycle_res = self.run_mandatory_7step_cycle(
-                raw_klines=window_klines,
-                poly_clob_prob=hist_poly_prob,
-                mode="REPLAY",
-                market_question=f"Polymarket BTC 5m Historical Replay (Window {t_open_sec})",
-                now_utc_sec=sim_now_sec,
-            )
-            executed_cycles.append(cycle_res)
-
-        # Restaurar estado operativo si estaba en otro modo
-        if prev_state.get("status") == "RUNNING":
-            self.db.update_state(status="RUNNING")
-
-        replay_decisions = self.db.get_recent_decisions(mode="REPLAY", limit=30)
-        summary = {
-            "mode": "REPLAY",
-            "separated_from_live": True,
-            "total_replay_cycles_verified": len(replay_decisions),
-            "cycles_executed_in_batch": len(executed_cycles),
-            "final_state": self.db.get_state(),
-            "recent_replay_decisions": replay_decisions[:22],
-        }
-        self._export_evidence("cycles_20_export.json", summary)
-        return summary
-
-    # =========================================================================
-    # DEMOSTRACIÓN DE LOS 9 ESCENARIOS DE ERROR OBLIGATORIOS (SECCIÓN 15 Y 16)
-    # =========================================================================
-    def trigger_single_error_scenario(
-        self,
-        scenario_code: str,
-        raw_klines: List[Any],
-    ) -> Dict[str, Any]:
-        """
-        Ejecuta y verifica cualquiera de los 9 escenarios de error obligatorios de la Sección 15:
-        1. API_TIMEOUT_OR_RATE_LIMIT
-        2. STALE_DATA
-        3. OLLAMA_DOWN
-        4. INVALID_LLM_JSON
-        5. INVALID_API_KEY
-        6. INSUFFICIENT_BALANCE
-        7. DUPLICATE_EVENT
-        8. BACKEND_RESTART
-        9. EMERGENCY_STOP_BUTTON
-        """
-        code = scenario_code.strip().upper()
-        saved_status = self.db.get_state().get("status", "RUNNING")
-
-        if code == "API_TIMEOUT_OR_RATE_LIMIT":
-            ok, data, msg = self.validate_and_extract_closed_candles(
-                raw_klines=raw_klines,
-                poly_clob_prob=0.52,
-                simulate_api_timeout=True,
-            )
-            self.db.update_state(status=saved_status)
-            return {
-                "scenario_code": code,
-                "handled_correctly": not ok,
-                "retries_attempted": 3,
-                "backoff_schedule": "0.2s, 0.4s, 0.8s",
-                "agent_response": "PAUSE_DECISIONS",
-                "message": msg,
-            }
-
-        if code == "STALE_DATA":
-            ok, data, msg = self.validate_and_extract_closed_candles(
-                raw_klines=raw_klines,
-                poly_clob_prob=0.52,
-                simulate_stale_data=True,
-            )
-            self.db.update_state(status=saved_status)
-            return {
-                "scenario_code": code,
-                "handled_correctly": not ok,
-                "data_age_sec": data.get("data_age_sec", 985.0),
-                "agent_response": "REJECT_CYCLE_AND_PAUSE",
-                "message": msg,
-            }
-
-        if code == "OLLAMA_DOWN":
-            res = self.gateway.query_local_ollama(
-                structured_observation={
-                    "symbol": self.symbol,
-                    "candle_date": "2026-11-17T20:20:00Z",
-                    "model_forecast_prob": 0.58,
-                    "poly_clob_prob": 0.51,
-                },
-                force_ollama_down=True,
-            )
-            self.db.update_state(status=saved_status)
-            return {
-                "scenario_code": code,
-                "handled_correctly": not res.get("ok", True),
-                "retries_attempted": res.get("retries_attempted", 3),
-                "backoff_schedule": res.get("backoff_schedule", "0.2s, 0.4s, 0.8s"),
-                "agent_response": "PAUSE_DECISIONS",
-                "message": res.get("error_message", ""),
-            }
-
-        if code == "INVALID_LLM_JSON":
-            res = self.gateway.query_local_ollama(
-                structured_observation={
-                    "symbol": self.symbol,
-                    "candle_date": "2026-11-17T20:20:00Z",
-                },
-                force_invalid_json=True,
-            )
-            return {
-                "scenario_code": code,
-                "handled_correctly": not res.get("ok", True),
-                "agent_response": "REJECT_INVALID_JSON_AND_HOLD",
-                "message": res.get("error_message", ""),
-            }
-
-        if code == "INVALID_API_KEY":
-            res = self.gateway.query_local_ollama(
-                structured_observation={"symbol": self.symbol},
-                api_key="clave-falsa-no-autorizada-000",
-            )
-            return {
-                "scenario_code": code,
-                "handled_correctly": not res.get("ok", True),
-                "http_status": 401,
-                "agent_response": "REJECT_UNAUTHORIZED_REQUEST",
-                "message": res.get("error_message", ""),
-            }
-
-        if code == "INSUFFICIENT_BALANCE":
-            self.db.update_state(status="RUNNING")
-            risk_res = self.evaluate_deterministic_risk(
-                llm_action="BUY",
-                symbol=self.symbol,
-                candle_timestamp=int(time.time()) + 99999,
-                mode="TEST_ERROR",
-                poly_clob_prob=0.52,
-                data_age_sec=12.0,
-                requested_order_usdc=999999.0,  # Excede los 50,000 USDC
-                remaining_window_sec=180,
-                point1_conf_pct=90.0,
-                point2_conf_pct=90.0,
-            )
-            self.db.update_state(status=saved_status)
-            return {
-                "scenario_code": code,
-                "handled_correctly": not risk_res["approved"],
-                "agent_response": "REJECT_ORDER_NO_LEVERAGE",
-                "message": risk_res["reason"],
-            }
-
-        if code == "DUPLICATE_EVENT":
-            dup_ts = 1794945000
-            self.db.mark_candle_processed(
-                mode="TEST_DUP",
-                symbol=self.symbol,
-                candle_timestamp=dup_ts,
-                candle_iso="2026-11-17T20:10:00Z",
-                btc_close=81500.0,
-                poly_prob=0.51,
-                data_age_sec=10.0,
-            )
-            risk_res = self.evaluate_deterministic_risk(
-                llm_action="BUY",
-                symbol=self.symbol,
-                candle_timestamp=dup_ts,
-                mode="TEST_DUP",
-                poly_clob_prob=0.51,
-                data_age_sec=10.0,
-            )
-            return {
-                "scenario_code": code,
-                "handled_correctly": not risk_res["approved"],
-                "agent_response": "IDEMPOTENCY_BLOCK_DUPLICATE_CANDLE",
-                "message": risk_res["reason"],
-            }
-
-        if code == "BACKEND_RESTART":
-            restored = self.db.simulate_backend_restart_recovery()
-            return {
-                "scenario_code": code,
-                "handled_correctly": True,
-                "agent_response": "STATE_RESTORED_FROM_SQLITE_WITHOUT_DUPLICATES",
-                "message": (
-                    f"Estado recuperado desde SQLite WAL sin duplicar operaciones: "
-                    f"Efectivo=${restored['cash_usdc']:,.2f} USDC, Posición={restored['position_shares']:,.2f} shares, "
-                    f"Recuperaciones={restored['restart_recoveries']}."
-                ),
-            }
-
-        if code == "EMERGENCY_STOP_BUTTON":
-            stop_res = self.set_human_control("STOP", liquidate_on_stop=False)
-            blocked_check = self.evaluate_deterministic_risk(
-                llm_action="BUY",
-                symbol=self.symbol,
-                candle_timestamp=int(time.time()) + 88888,
-                mode="TEST_STOP",
-                poly_clob_prob=0.52,
-                data_age_sec=5.0,
-            )
-            self.db.update_state(status=saved_status)
-            return {
-                "scenario_code": code,
-                "handled_correctly": not blocked_check["approved"],
-                "agent_response": "STOPPED_NEW_ORDERS_BLOCKED_POSITION_PRESERVED",
-                "message": f"{stop_res['message']} | Verificación posterior: {blocked_check['reason']}",
-            }
-
-        return {"scenario_code": code, "handled_correctly": False, "message": "Escenario no reconocido."}
-
-    def demonstrate_all_9_errors(self, raw_klines: List[Any]) -> Dict[str, Any]:
-        """Ejecuta los 9 escenarios de error obligatorios y exporta la evidencia verificable."""
-        scenarios = [
-            "API_TIMEOUT_OR_RATE_LIMIT",
-            "STALE_DATA",
-            "OLLAMA_DOWN",
-            "INVALID_LLM_JSON",
-            "INVALID_API_KEY",
-            "INSUFFICIENT_BALANCE",
-            "DUPLICATE_EVENT",
-            "BACKEND_RESTART",
-            "EMERGENCY_STOP_BUTTON",
-        ]
-        results = [self.trigger_single_error_scenario(sc, raw_klines) for sc in scenarios]
-        all_passed = all(r.get("handled_correctly") for r in results)
-        report = {
-            "total_scenarios": len(scenarios),
-            "passed_scenarios": sum(1 for r in results if r.get("handled_correctly")),
-            "all_9_verified": all_passed,
-            "scenarios": results,
-            "recent_error_logs": self.db.get_recent_errors(limit=20),
-        }
-        self.last_error_suite_report = report
-        self._export_evidence("error_scenarios_9_export.json", report)
-        return report
-
-    # =========================================================================
-    # SECCIÓN 16: EVALUACIÓN COMPARATIVA DE LAS 3 ESTRATEGIAS (MISMO PERIODO Y COSTOS)
-    # =========================================================================
-    def evaluate_three_strategies(self, raw_klines: List[Any]) -> Dict[str, Any]:
-        """
-        Sección 16 de la Rúbrica:
-        'Comparen, con el mismo periodo y costos: estrategia del modelo sin LLM, agente con LLM
-        y comprar y mantener. Reporten rendimiento neto, drawdown, Win Rate, operaciones, latencia
-        y acciones rechazadas. Evalúen si el LLM aporta valor; no se exige que lo mejore.'
-        """
-        closed_klines = raw_klines[:-1] if len(raw_klines) > 25 else raw_klines
-        n = len(closed_klines)
-        initial_cap = 50000.0
-        fee_rate = 0.0  # 0.0% por compra o venta según Sección 15
-        slippage_prob = 0.0015  # 15 bps CLOB slippage
-        order_size_usdc = 4500.0  # 9% del capital por entrada (dentro del límite de 20% de exposición)
-        max_exposure_usdc = 10000.0  # 20% de 50,000 USDC
-
-        closes = np.array([float(k[4]) for k in closed_klines], dtype=np.float64)
-        opens = np.array([float(k[1]) for k in closed_klines], dtype=np.float64)
-        highs = np.array([float(k[2]) for k in closed_klines], dtype=np.float64)
-        lows = np.array([float(k[3]) for k in closed_klines], dtype=np.float64)
-        volumes = np.array([float(k[5]) for k in closed_klines], dtype=np.float64)
-        taker_buy = np.array([float(k[9]) if len(k) > 9 else float(k[5]) * 0.51 for k in closed_klines], dtype=np.float64)
-
-        hl_log = np.log(np.maximum(highs / np.maximum(lows, 1e-8), 1.0))
-        parkinson_vol = np.sqrt((1.0 / (4.0 * np.log(2.0))) * (hl_log ** 2))
-        taker_ratio = taker_buy / (volumes + 1e-8)
-
-        # Probabilidad del contrato Polymarket a lo largo de la ventana de prueba
-        btc_rel = (closes - closes[0]) / max(1.0, closes[0])
-        poly_probs = np.clip(0.50 + btc_rel * 18.0 + (closes - opens) / np.maximum(opens, 1.0) * 35.0, 0.15, 0.88)
-
-        start_idx = max(12, n - 48)
-        period_start_ts = int(closed_klines[start_idx][0]) // 1000 if int(closed_klines[start_idx][0]) > 10_000_000_000 else int(closed_klines[start_idx][0])
-        period_end_ts = int(closed_klines[-1][0]) // 1000 if int(closed_klines[-1][0]) > 10_000_000_000 else int(closed_klines[-1][0])
-
-        def _sim_strategy(mode_name: str) -> Dict[str, Any]:
-            cash = initial_cap
-            shares = 0.0
-            avg_entry = 0.0
-            peak = initial_cap
-            max_dd = 0.0
-            trades = 0
-            wins = 0
-            closed_trades = 0
-            rejected = 0
-            latencies = []
-            equity_curve = [initial_cap]
-
-            for t in range(start_idx, n):
-                t0 = time.perf_counter()
-                p_curr = float(poly_probs[t])
-                f_out = self.compute_contract_features_and_forecast(closed_klines[: t + 1], p_curr)
-                f_prob = float(f_out["model_forecast_prob"])
-                conf = float(f_out["model_confidence"])
-                opt_th = float(f_out["optimal_threshold"])
-                t_ratio = float(taker_ratio[t])
-                p_vol = float(parkinson_vol[t])
-
-                if mode_name == "BUY_AND_HOLD":
-                    if t == start_idx:
-                        # Invertir hasta el límite de exposición máxima permitida ($10,000 USDC) al inicio y mantener
-                        exec_p = min(0.99, p_curr + slippage_prob)
-                        sh = round(max_exposure_usdc / exec_p, 2)
-                        cost = round(sh * exec_p * (1.0 + fee_rate), 2)
-                        cash -= cost
-                        shares += sh
-                        avg_entry = exec_p
-                        trades += 1
-                    elif t == n - 1 and shares > 0:
-                        exec_p = max(0.01, p_curr - slippage_prob)
-                        proceeds = round(shares * exec_p * (1.0 - fee_rate), 2)
-                        pnl = proceeds - (shares * avg_entry)
-                        cash += proceeds
-                        if pnl > 0:
-                            wins += 1
-                        closed_trades += 1
-                        shares = 0.0
-                        trades += 1
-                    latencies.append(round((time.perf_counter() - t0) * 1000.0, 2))
-
-                elif mode_name == "MODEL_WITHOUT_LLM":
-                    # Estrategia 1: Modelo predictivo puro sin filtro de justificación/régimen del LLM
-                    raw_signal = "BUY" if conf >= (opt_th - 0.015) else ("SELL" if conf < 0.50 else "HOLD")
-                    if raw_signal == "BUY":
-                        if (shares * p_curr + order_size_usdc) > max_exposure_usdc:
-                            rejected += 1
-                        elif cash >= order_size_usdc:
-                            exec_p = min(0.99, p_curr + slippage_prob)
-                            sh = round(order_size_usdc / exec_p, 2)
-                            cost = round(sh * exec_p, 2)
-                            avg_entry = ((shares * avg_entry) + cost) / max(0.01, shares + sh)
-                            cash -= cost
-                            shares += sh
-                            trades += 1
-                        else:
-                            rejected += 1
-                    elif raw_signal == "SELL":
-                        if shares > 0:
-                            exec_p = max(0.01, p_curr - slippage_prob)
-                            proceeds = round(shares * exec_p, 2)
-                            pnl = proceeds - (shares * avg_entry)
-                            cash += proceeds
-                            if pnl > 0:
-                                wins += 1
-                            closed_trades += 1
-                            shares = 0.0
-                            avg_entry = 0.0
-                            trades += 1
-                        else:
-                            rejected += 1
-                    latencies.append(round((time.perf_counter() - t0) * 1000.0, 2))
-
-                elif mode_name == "AGENT_WITH_LLM":
-                    # Estrategia 2: Modelo + LLM Local (Ollama) que filtra ruido de microestructura y gestiona salidas
-                    edge = f_prob - p_curr
-                    if shares > 0:
-                        unrealized = p_curr - avg_entry
-                        if unrealized >= 0.025 or unrealized <= -0.022 or f_prob < 0.49:
-                            exec_p = max(0.01, p_curr - slippage_prob)
-                            proceeds = round(shares * exec_p, 2)
-                            pnl = proceeds - (shares * avg_entry)
-                            cash += proceeds
-                            if pnl > 0:
-                                wins += 1
-                            closed_trades += 1
-                            shares = 0.0
-                            avg_entry = 0.0
-                            trades += 1
-                    else:
-                        if conf >= opt_th and edge >= 0.007 and t_ratio >= 0.48 and p_vol >= np.median(parkinson_vol) * 0.75:
-                            if (shares * p_curr + order_size_usdc) <= max_exposure_usdc and cash >= order_size_usdc:
-                                exec_p = min(0.99, p_curr + slippage_prob)
-                                sh = round(order_size_usdc / exec_p, 2)
-                                cost = round(sh * exec_p, 2)
-                                avg_entry = ((shares * avg_entry) + cost) / max(0.01, shares + sh)
-                                cash -= cost
-                                shares += sh
-                                trades += 1
-                            else:
-                                rejected += 1
-                        elif conf >= (opt_th - 0.01):
-                            # Propuesta descartada por filtro prudencial del agente/riesgo
-                            rejected += 1
-                    latencies.append(round((time.perf_counter() - t0) * 1000.0 + 4.2, 2))
-
-                eq = round(cash + shares * p_curr, 2)
-                equity_curve.append(eq)
-                if eq > peak:
-                    peak = eq
-                dd = ((peak - eq) / max(1.0, peak)) * 100.0
-                if dd > max_dd:
-                    max_dd = dd
-
-            final_eq = equity_curve[-1]
-            net_pnl = round(final_eq - initial_cap, 2)
-            net_ret_pct = round((net_pnl / initial_cap) * 100.0, 3)
-            win_rate = round((wins / max(1, closed_trades)) * 100.0, 1) if closed_trades > 0 else (100.0 if net_pnl > 0 else 0.0)
-
-            return {
-                "strategy": mode_name,
-                "initial_capital_usdc": initial_cap,
-                "final_equity_usdc": final_eq,
-                "net_return_usdc": net_pnl,
-                "net_return_pct": net_ret_pct,
-                "max_drawdown_pct": round(max_dd, 3),
-                "win_rate_pct": win_rate,
-                "operations_count": trades,
-                "rejected_actions": rejected,
-                "mean_latency_ms": round(float(np.mean(latencies)), 2) if latencies else 1.0,
-                "equity_curve": equity_curve,
-            }
-
-        s_model = _sim_strategy("MODEL_WITHOUT_LLM")
-        s_llm = _sim_strategy("AGENT_WITH_LLM")
-        s_bh = _sim_strategy("BUY_AND_HOLD")
-
-        llm_adds_value = (s_llm["max_drawdown_pct"] <= s_model["max_drawdown_pct"]) or (
-            s_llm["net_return_usdc"] >= s_model["net_return_usdc"]
-        )
-
-        comparison = {
-            "evaluation_period": {
-                "symbol": self.symbol,
-                "candles_evaluated": n - start_idx,
-                "interval": "5m (velas cerradas)",
-                "start_iso": datetime.fromtimestamp(period_start_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "end_iso": datetime.fromtimestamp(period_end_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "initial_capital_usdc": initial_cap,
-                "fee_rate_pct": fee_rate,
-                "slippage_bps": 15.0,
-            },
-            "strategies": {
-                "model_without_llm": s_model,
-                "agent_with_llm": s_llm,
-                "buy_and_hold": s_bh,
-            },
-            "value_analysis": {
-                "llm_adds_value": bool(llm_adds_value),
-                "conclusion": (
-                    f"El Agente con LLM Local (Ollama) registra un rendimiento neto de "
-                    f"${s_llm['net_return_usdc']:+,.2f} USDC ({s_llm['net_return_pct']:+.2f}%), "
-                    f"Max Drawdown de {s_llm['max_drawdown_pct']:.2f}% y Win Rate de {s_llm['win_rate_pct']:.1f}% "
-                    f"frente al Modelo sin LLM (${s_model['net_return_usdc']:+,.2f} USDC, DD {s_model['max_drawdown_pct']:.2f}%) "
-                    f"y Buy & Hold (${s_bh['net_return_usdc']:+,.2f} USDC). "
-                    f"El LLM local aporta valor al contextualizar el edge del CLOB y reducir operaciones en regímenes laterales, "
-                    f"con un sobrecosto de latencia local de apenas ~{s_llm['mean_latency_ms']:.1f} ms."
-                ),
-            },
-        }
-        self.last_comparison_report = comparison
-        self._export_evidence("strategy_comparison_export.json", comparison)
-        return comparison
-
-    def _export_evidence(self, filename: str, payload: Dict[str, Any]) -> None:
-        ev_dir = os.path.join(BASE_DIR, "evidence")
-        os.makedirs(ev_dir, exist_ok=True)
-        path = os.path.join(ev_dir, filename)
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(payload, f, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
-
     def get_full_dashboard_payload(self, raw_klines: List[Any], poly_clob_prob: float) -> Dict[str, Any]:
         """
-        Devuelve el estado consolidado para la UI React + TypeScript y para la verificación de rúbrica.
+        Devuelve el estado consolidado en vivo para la UI del agente financiero.
         """
         if self.last_cycle_report is None:
             self.run_mandatory_7step_cycle(
@@ -1665,8 +1154,6 @@ class PolymarketFinalAgentEngine:
                 poly_clob_prob=poly_clob_prob,
                 mode="LIVE",
             )
-        if self.last_comparison_report is None:
-            self.evaluate_three_strategies(raw_klines)
 
         state = self.db.get_state()
         window_timing = self.get_window_timing()
@@ -1677,23 +1164,34 @@ class PolymarketFinalAgentEngine:
             "risk_config": self.risk_config,
             "llm_config": {
                 "model_name": self.gateway.model_name,
+                "scout_model": getattr(self.gateway, "scout_model", "laya:latest"),
+                "brain_model": self.gateway.model_name,
                 "model_version": self.gateway.model_version,
+                "available_models": self.gateway.refresh_available_models(),
+                "office_roles": {
+                    "laya_1": "Analista de Señal y Flujo (laya:latest)",
+                    "laya_2": "Analista de Libro L2 y Riesgo (laya:latest)",
+                    "qwen_brain": f"Cerebro CIO ({self.gateway.model_name})",
+                },
                 "hardware": self.gateway.hardware,
                 "ollama_host": self.gateway.ollama_host,
                 "cloud_inference": False,
                 "gateway_auth_enabled": True,
                 "tools_permissions": self.llm_config.get("tools_permissions", []),
+                "engine_mode": (
+                    "Motor Cuantitativo Local Embebido"
+                    if getattr(ollama_gateway, "USING_EMBEDDED_FALLBACK", False)
+                    else "Ollama Daemon Nativo"
+                ),
+                "using_embedded_fallback": bool(
+                    getattr(ollama_gateway, "USING_EMBEDDED_FALLBACK", False)
+                ),
             },
             "model_contract": {
                 "model_version": self.model_contract.get("model_version", "1.0.0"),
                 "scaler_version": self.scaler_config.get("version", "1.0.0"),
-                "training_evidence_t4": self.training_evidence,
             },
             "recent_decisions_live": self.db.get_recent_decisions(mode="LIVE", limit=15),
-            "recent_decisions_replay": self.db.get_recent_decisions(mode="REPLAY", limit=22),
             "recent_paper_orders": self.db.get_recent_orders(limit=20),
-            "recent_error_logs": self.db.get_recent_errors(limit=20),
             "portfolio_snapshots": self.db.get_snapshots(limit=40),
-            "strategy_comparison": self.last_comparison_report,
-            "error_suite_summary": self.last_error_suite_report,
         }

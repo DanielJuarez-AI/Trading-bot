@@ -29,6 +29,21 @@ RL_AGENT = LayaRLAgent(state_dim=8, hidden_dim=32, gamma=0.92, lr=0.015)
 ORCHESTRATOR = LayaMultiAgentOrchestrator(rl_agent=RL_AGENT)
 LIVE_BET_ENGINE = LivePaperBetEngine()
 FINAL_AGENT = PolymarketFinalAgentEngine(rl_agent=RL_AGENT)
+_LAST_RL_TRAINED_CANDLE_TS = 0
+_SCALER_MEAN = None
+_SCALER_STD = None
+_SCALER_PATH = os.path.join(BASE_DIR, "checkpoints", "laya_scaler_v1.json")
+if os.path.exists(_SCALER_PATH):
+    try:
+        with open(_SCALER_PATH, "r", encoding="utf-8") as _sf:
+            _sc_data = json.load(_sf)
+            if isinstance(_sc_data.get("mean"), list) and len(_sc_data["mean"]) == 8:
+                _SCALER_MEAN = np.array(_sc_data["mean"], dtype=np.float64)
+            if isinstance(_sc_data.get("std"), list) and len(_sc_data["std"]) == 8:
+                _SCALER_STD = np.maximum(np.array(_sc_data["std"], dtype=np.float64), 1e-6)
+    except Exception:
+        _SCALER_MEAN = None
+        _SCALER_STD = None
 CACHED_MARKETS = []
 FAST_CACHE = {"ts": 0.0, "token_id": "", "klines": None, "poly_hist": None, "book": None}
 ATOMIC_CLOCK_OFFSET_SEC = 0.0
@@ -300,23 +315,74 @@ def fetch_polymarket_history(token_id: str):
         return []
 
 
+def _default_fallback_book(mid_prob: float = 0.50, spread: float = 0.02):
+    half_s = max(0.005, spread / 2.0)
+    best_bid = round(max(0.02, mid_prob - half_s), 3)
+    best_ask = round(min(0.98, mid_prob + half_s), 3)
+    sizes_b = [420.0, 680.0, 510.0, 890.0, 1120.0]
+    sizes_a = [410.0, 650.0, 540.0, 820.0, 1050.0]
+    bids = [{"price": round(max(0.01, best_bid - i * 0.01), 3), "size": sizes_b[i]} for i in range(5)]
+    asks = [{"price": round(min(0.99, best_ask + i * 0.01), 3), "size": sizes_a[i]} for i in range(5)]
+    depth_usd = round(sum(b["price"] * b["size"] for b in bids) + sum(a["price"] * a["size"] for a in asks), 2)
+    return {
+        "mid": round((best_bid + best_ask) / 2.0, 4),
+        "spread": round(max(0.002, best_ask - best_bid), 4),
+        "imbalance": 0.0,
+        "depth_usd": depth_usd,
+        "bids": bids,
+        "asks": asks,
+    }
+
+
 def fetch_polymarket_book(token_id: str):
     url = f"https://clob.polymarket.com/book?token_id={token_id}"
     try:
         book = http_get_json(url)
-        bids = book.get("bids", [])
-        asks = book.get("asks", [])
-        best_bid = float(bids[0]["price"]) if bids else 0.49
-        best_ask = float(asks[0]["price"]) if asks else 0.51
-        bid_vol = sum(float(b["size"]) for b in bids[:5]) if bids else 1.0
-        ask_vol = sum(float(a["size"]) for a in asks[:5]) if asks else 1.0
+        raw_bids = book.get("bids", [])
+        raw_asks = book.get("asks", [])
+        bids_parsed = sorted(
+            [
+                {"price": round(float(b["price"]), 3), "size": round(float(b["size"]), 1)}
+                for b in raw_bids
+                if b.get("price") is not None and b.get("size") is not None
+            ],
+            key=lambda x: x["price"],
+            reverse=True,
+        )[:5]
+        asks_parsed = sorted(
+            [
+                {"price": round(float(a["price"]), 3), "size": round(float(a["size"]), 1)}
+                for a in raw_asks
+                if a.get("price") is not None and a.get("size") is not None
+            ],
+            key=lambda x: x["price"],
+        )[:5]
+
+        if not bids_parsed or not asks_parsed:
+            return _default_fallback_book()
+
+        best_bid = bids_parsed[0]["price"]
+        best_ask = asks_parsed[0]["price"]
+        bid_vol = sum(b["size"] for b in bids_parsed)
+        ask_vol = sum(a["size"] for a in asks_parsed)
+        depth_usd = round(
+            sum(b["price"] * b["size"] for b in bids_parsed) + sum(a["price"] * a["size"] for a in asks_parsed),
+            2,
+        )
         return {
-            "mid": (best_bid + best_ask) / 2.0,
-            "spread": max(0.001, best_ask - best_bid),
-            "imbalance": (bid_vol - ask_vol) / (bid_vol + ask_vol + 1e-8),
+            "mid": round((best_bid + best_ask) / 2.0, 4),
+            "spread": round(max(0.001, best_ask - best_bid), 4),
+            "imbalance": round((bid_vol - ask_vol) / (bid_vol + ask_vol + 1e-8), 4),
+            "depth_usd": depth_usd,
+            "bids": bids_parsed,
+            "asks": asks_parsed,
         }
     except Exception:
-        return {"mid": None, "spread": 0.015, "imbalance": 0.0}
+        fb = _default_fallback_book(0.50, 0.02)
+        fb["mid"] = None
+        fb["spread"] = 0.015
+        fb["depth_usd"] = 1850.0
+        return fb
 
 
 def fetch_btc_5m_klines(limit: int = 96):
@@ -363,6 +429,7 @@ def train_and_evaluate_laya(
     Ejecuta el ciclo completo gobernado por los 4 Agentes Inteligentes:
     1. MarketScoutAgent -> 2. AutoTrainerAgent -> 3. RiskManagerAgent -> 4. ExecutionAuditorAgent
     """
+    global _LAST_RL_TRAINED_CANDLE_TS
     n = len(klines)
     open_times = np.array([int(k[0]) // 1000 for k in klines], dtype=np.int64)
     opens = np.array([float(k[1]) for k in klines], dtype=np.float64)
@@ -403,7 +470,7 @@ def train_and_evaluate_laya(
         spread_factor = max(0.012, min(0.045, book_metrics.get("spread", 0.015) * 1.2))
         poly_real = np.clip(poly_real + btc_returns_window * spread_factor, 0.01, 0.99)
 
-    # 2. Métricas de Volatilidad a 5 Minutos de Bitcoin
+    # 2. Métricas de Volatilidad a 5 Minutos de Bitcoin (con normalización causal sin fuga futura)
     hl_log = np.log(np.maximum(highs / np.maximum(lows, 1e-8), 1.0))
     co_log = np.log(np.maximum(closes / np.maximum(opens, 1e-8), 1e-8))
 
@@ -415,11 +482,16 @@ def train_and_evaluate_laya(
     log_ret[1:] = np.log(closes[1:] / closes[:-1])
 
     realized_vol = np.zeros(n)
+    vol_z = np.zeros(n)
     for i in range(n):
         s_i = max(0, i - 5)
         realized_vol[i] = np.std(log_ret[s_i : i + 1]) if i > 0 else parkinson_vol[i]
+        v_hist = volumes[: i + 1]
+        if i >= 2:
+            vol_z[i] = float(np.clip((volumes[i] - np.mean(v_hist)) / (np.std(v_hist) + 1e-8), -5.0, 5.0))
+        else:
+            vol_z[i] = 0.0
 
-    vol_z = (volumes - np.mean(volumes)) / (np.std(volumes) + 1e-8)
     taker_ratio = taker_buy / (volumes + 1e-8)
     poly_momentum = np.zeros(n)
     poly_momentum[1:] = poly_real[1:] - poly_real[:-1]
@@ -436,14 +508,39 @@ def train_and_evaluate_laya(
             poly_momentum,
         ]
     )
-    mean_x = np.mean(X_raw, axis=0)
-    std_x = np.std(X_raw, axis=0) + 1e-8
-    X_states = (X_raw - mean_x) / std_x
 
-    vol_62th = np.percentile(parkinson_vol, 62)
+    # Normalización causal con ventana expansiva + prior entrenado (checkpoints/laya_scaler_v1.json)
+    X_states = np.zeros_like(X_raw, dtype=np.float64)
+    for i in range(n):
+        prefix = X_raw[: i + 1]
+        c_mean = np.mean(prefix, axis=0)
+        c_std = np.std(prefix, axis=0)
+        if _SCALER_MEAN is not None and _SCALER_STD is not None:
+            alpha = min(0.75, (i + 1) / 32.0)
+            m_i = alpha * c_mean + (1.0 - alpha) * _SCALER_MEAN
+            s_i = np.maximum(alpha * c_std + (1.0 - alpha) * _SCALER_STD, 1e-6)
+        else:
+            m_i = c_mean
+            s_i = np.maximum(c_std, 1e-6)
+        X_states[i] = np.clip((X_raw[i] - m_i) / s_i, -5.0, 5.0)
+
+    # Objetivo y umbral causal de volatilidad (percentil 62 sobre pasado acumulado)
+    vol_62th_series = np.zeros(n, dtype=np.float64)
+    for i in range(n):
+        hist_slice = parkinson_vol[max(0, i - 36) : i + 1]
+        vol_62th_series[i] = np.percentile(hist_slice, 62) if len(hist_slice) >= 5 else float(np.mean(hist_slice))
+    vol_62th = float(vol_62th_series[-1])
     next_vol = np.roll(parkinson_vol, -1)
     next_vol[-1] = parkinson_vol[-1]
-    y_true_high_vol = (next_vol >= vol_62th).astype(np.float64)
+    y_true_high_vol = (next_vol >= vol_62th_series).astype(np.float64)
+
+    # Control de sobre-entrenamiento RL: solo entrenar completo cuando cierra una nueva vela o hay /api/rl_boost
+    latest_candle_ts = int(open_times[-1])
+    if rl_epochs <= 12 and latest_candle_ts == _LAST_RL_TRAINED_CANDLE_TS:
+        effective_rl_epochs = 1
+    else:
+        effective_rl_epochs = rl_epochs
+        _LAST_RL_TRAINED_CANDLE_TS = latest_candle_ts
 
     # 3. Ejecutar Ciclo del Orquestador Multi-Agente con reloj 5m y bloqueo del último minuto (<60s)
     sync_atomic_clock()
@@ -459,7 +556,7 @@ def train_and_evaluate_laya(
         X_states=X_states,
         y_true_high_vol=y_true_high_vol,
         book_metrics=book_metrics,
-        base_epochs=rl_epochs,
+        base_epochs=effective_rl_epochs,
         remaining_window_sec=remaining_window_sec,
     )
 
@@ -533,12 +630,45 @@ def train_and_evaluate_laya(
     laya_pred_btc = latest["laya_btc_price"]
     trend_direction = "UP" if laya_pred_btc >= price_to_beat else "DOWN"
 
+    # Probabilidad binaria direccional P(BTC_close >= PriceToBeat | ΔP, σ, τ) con tiempo restante τ
+    tau = max(5.0, float(remaining_window_sec)) / 300.0
+    sigma_usd = max(8.0, float(closes[-1] * parkinson_vol[-1]) * math.sqrt(tau))
+    z_digital = (
+        (current_btc - price_to_beat) / sigma_usd
+        + 0.35 * book_imbalance
+        + 0.45 * (float(taker_ratio[-1]) - 0.50)
+    )
+    dir_prob_up = float(np.clip(1.0 / (1.0 + math.exp(-1.15 * z_digital)), 0.06, 0.94))
+
     # Cuotas en centavos estilo Polymarket "BTC Up or Down 5m" (Up ¢ / Down ¢)
-    price_diff_from_beat = current_btc - price_to_beat
-    up_prob = float(np.clip(0.50 + (price_diff_from_beat / max(15.0, btc_std_window)) * 0.25, 0.08, 0.92))
+    up_prob = dir_prob_up
     up_cents = int(round(up_prob * 100))
     down_cents = int(max(1, 101 - up_cents))  # Incluye 1¢ de overround típico del CLOB (ej. 54¢ / 47¢)
     risk_agent_rep = orch_result["agents"]["risk"]
+
+    # Enriquecer orderbook L2 sincronizado con cuotas UP / DOWN y niveles reales del CLOB
+    spread_clob = float(book_metrics.get("spread", 0.015))
+    up_mid_dec = round(up_cents / 100.0, 2)
+    down_mid_dec = round(down_cents / 100.0, 2)
+    up_book_default = _default_fallback_book(up_mid_dec, max(0.01, spread_clob))
+    down_book_default = _default_fallback_book(down_mid_dec, max(0.01, spread_clob))
+    raw_bids = book_metrics.get("bids") or []
+    raw_asks = book_metrics.get("asks") or []
+    use_external_up = bool(raw_bids and abs(float(raw_bids[0]["price"]) - up_mid_dec) <= 0.15)
+    enriched_orderbook = {
+        "mid": book_metrics.get("mid"),
+        "spread": spread_clob,
+        "imbalance": float(book_metrics.get("imbalance", 0.0)),
+        "depth_usd": float(book_metrics.get("depth_usd", up_book_default["depth_usd"])),
+        "bids": raw_bids if raw_bids else up_book_default["bids"],
+        "asks": raw_asks if raw_asks else up_book_default["asks"],
+        "up_bids": raw_bids if use_external_up else up_book_default["bids"],
+        "up_asks": raw_asks if use_external_up else up_book_default["asks"],
+        "down_bids": down_book_default["bids"],
+        "down_asks": down_book_default["asks"],
+    }
+    target_ask_cents = float(up_cents if trend_direction == "UP" else down_cents)
+    edge_cents = round((float(latest["laya_confidence"]) * 100.0) - target_ask_cents, 2)
 
     # Sincronizar el Motor de Simulación de Apuestas en Tiempo Real
     live_bet_state = LIVE_BET_ENGINE.sync_realtime_tick(
@@ -582,13 +712,16 @@ def train_and_evaluate_laya(
             "trend_direction": trend_direction,
             "up_cents": up_cents,
             "down_cents": down_cents,
+            "directional_prob_up": round(dir_prob_up, 4),
+            "tau_remaining_frac": round(tau, 4),
+            "edge_cents": edge_cents,
             "current_btc_vol_5m_pct": latest["btc_vol_5m_pct"],
             "mae": round(mae, 4),
             "rmse": round(rmse, 4),
             "correlation": round(correlation, 4),
             "model_accuracy": round(accuracy, 4),
             "threshold": active_threshold,
-            "orderbook": book_metrics,
+            "orderbook": enriched_orderbook,
             "buyers_pct": latest["buyers_pct"],
             "sellers_pct": latest["sellers_pct"],
             "point1_model_confidence_pct": risk_agent_rep["point1_model_confidence_pct"],
@@ -702,7 +835,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                     "info": {
                         "title": "Laya Polymarket AI Financial Agent API",
                         "version": "1.1.0",
-                        "description": "API documentada del Agente de IA Financiero para Polymarket (Ciclo de 7 pasos, Ollama Local con Gateway Privado, Motor de Riesgo Determinista, Simulador Paper 50,000 USDC a 0.0% comisión y Persistencia SQLite).",
+                        "description": "API del Agente de IA Financiero para Polymarket BTC 5m (Ollama Local con Gateway Privado, Motor de Riesgo Determinista, Simulador Paper $50,000 USDC y Persistencia SQLite).",
                     },
                     "security_architecture": {
                         "server_only_secrets": True,
@@ -712,15 +845,13 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                         "real_polymarket_orders_blocked": True,
                     },
                     "endpoints": {
-                        "GET /api/final_agent/status": "Estado completo del agente, ciclo de 7 pasos, posición, patrimonio ($50,000 USDC), bitácora SQLite y comparativa de 3 estrategias.",
-                        "POST /api/final_agent/control": "Protegido (X-API-Key / HttpOnly): Iniciar (START), Pausar (PAUSE), Detener (STOP sin liquidar por defecto) o Reiniciar.",
-                        "POST /api/final_agent/cycle": "Protegido: Ejecuta un ciclo obligatorio de 7 pasos sobre la última vela cerrada de 5m en Polymarket.",
-                        "POST /api/final_agent/replay_20": "Protegido: Ejecuta y verifica >=20 ciclos válidos de decisión en modo REPLAY histórico separado de LIVE.",
-                        "POST /api/final_agent/errors_9": "Protegido: Demuestra y registra los 9 escenarios de error obligatorios de la Sección 15.",
-                        "POST /api/final_agent/trigger_error": "Protegido: Dispara individualmente cualquiera de los 9 errores para verificación en vivo.",
+                        "GET /api/final_agent/status": "Estado en vivo del agente, último ciclo de decisión, posición, patrimonio ($50,000 USDC) y decisiones recientes LIVE.",
+                        "POST /api/final_agent/control": "Protegido (X-API-Key / HttpOnly): Iniciar (START), Pausar (PAUSE), Detener (STOP) o Reiniciar.",
+                        "POST /api/final_agent/cycle": "Protegido: Ejecuta un ciclo de decisión sobre la última vela cerrada de 5m en Polymarket.",
                         "POST /api/final_agent/llm_gateway": "Gateway privado de Ollama local: exige X-API-Key válida y rechaza claves ausentes o incorrectas con HTTP 401.",
-                        "POST /api/final_agent/real_order_block": "Verifica que cualquier intento de enviar órdenes reales al CLOB de Polymarket es bloqueado.",
-                        "GET /api/final_agent/compare_strategies": "Compara en el mismo periodo y costos (0.0%): Modelo sin LLM vs Agente con LLM vs Comprar y Mantener.",
+                        "GET /api/poly_5m_sync": "Sincroniza el contrato actual btc-updown-5m con reloj atómico UTC y cuotas Polymarket.",
+                        "GET /api/compare": "Métricas del modelo Laya RL y libro de órdenes en tiempo real.",
+                        "GET /api/rl_boost": "Entrena +35 épocas adicionales del agente RL local.",
                     },
                 }
             )
@@ -730,12 +861,6 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
             klines, poly_prob = self._get_current_klines_and_poly_prob()
             payload = FINAL_AGENT.get_full_dashboard_payload(raw_klines=klines, poly_clob_prob=poly_prob)
             self._send_json(payload, set_session_cookie=True)
-            return
-
-        if path == "/api/final_agent/compare_strategies":
-            klines, _ = self._get_current_klines_and_poly_prob()
-            comp = FINAL_AGENT.evaluate_three_strategies(raw_klines=klines)
-            self._send_json(comp)
             return
 
         if path == "/api/poly_5m_sync":
@@ -794,7 +919,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                 book_metrics = (
                     fetch_polymarket_book(token_id)
                     if token_id
-                    else {"mid": 0.5, "spread": 0.015, "imbalance": 0.0}
+                    else _default_fallback_book(0.5, 0.015)
                 )
                 klines = fetch_btc_5m_klines(limit=96)
                 FAST_CACHE["ts"] = now_ts
@@ -884,55 +1009,19 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
             self._send_json(res)
             return
 
-        if path == "/api/final_agent/replay_20":
-            ok_auth, auth_msg = self._authenticate_protected_request("/api/final_agent/replay_20")
+        if path == "/api/final_agent/model":
+            ok_auth, auth_msg = self._authenticate_protected_request("/api/final_agent/model")
             if not ok_auth:
                 self._send_json({"ok": False, "error_code": "INVALID_API_KEY", "message": auth_msg}, status=401)
                 return
-            klines, _ = self._get_current_klines_and_poly_prob()
-            num_cycles = int(body.get("num_cycles", 22))
-            res = FINAL_AGENT.run_20_replay_cycles(raw_klines=klines, num_cycles=num_cycles)
-            self._send_json(res)
-            return
-
-        if path == "/api/final_agent/errors_9":
-            ok_auth, auth_msg = self._authenticate_protected_request("/api/final_agent/errors_9")
-            if not ok_auth:
-                self._send_json({"ok": False, "error_code": "INVALID_API_KEY", "message": auth_msg}, status=401)
-                return
-            klines, _ = self._get_current_klines_and_poly_prob()
-            res = FINAL_AGENT.demonstrate_all_9_errors(raw_klines=klines)
-            self._send_json(res)
-            return
-
-        if path == "/api/final_agent/trigger_error":
-            scenario = str(body.get("scenario_code", "API_TIMEOUT_OR_RATE_LIMIT")).upper()
-            if scenario == "INVALID_API_KEY":
-                # Probar rechazo directo de clave inválida con HTTP 401
-                ok_auth, auth_msg = FINAL_AGENT.verify_control_auth("clave-invalida-demo-401", "/api/final_agent/trigger_error")
-                self._send_json(
-                    {
-                        "scenario_code": "INVALID_API_KEY",
-                        "handled_correctly": not ok_auth,
-                        "http_status": 401,
-                        "agent_response": "REJECT_UNAUTHORIZED_REQUEST",
-                        "message": auth_msg,
-                    },
-                    status=200,
-                )
-                return
-            ok_auth, auth_msg = self._authenticate_protected_request("/api/final_agent/trigger_error")
-            if not ok_auth:
-                self._send_json({"ok": False, "error_code": "INVALID_API_KEY", "message": auth_msg}, status=401)
-                return
-            klines, _ = self._get_current_klines_and_poly_prob()
-            res = FINAL_AGENT.trigger_single_error_scenario(scenario_code=scenario, raw_klines=klines)
-            self._send_json(res)
-            return
-
-        if path == "/api/final_agent/real_order_block":
-            res = FINAL_AGENT.attempt_real_polymarket_order_block()
-            self._send_json(res, status=403)
+            requested_model = str(body.get("model", "")).strip()
+            ok_set, msg_set = FINAL_AGENT.gateway.set_model(requested_model)
+            self._send_json({
+                "ok": ok_set,
+                "model": FINAL_AGENT.gateway.model_name,
+                "available_models": FINAL_AGENT.gateway.available_models,
+                "message": msg_set,
+            }, status=200 if ok_set else 400)
             return
 
         self.send_error(404, "Ruta POST no encontrada")
@@ -943,8 +1032,8 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
 
 def _bootstrap_and_schedule_final_agent():
     """
-    Inicializa la evidencia verificable (>=20 ciclos Replay + 9 errores + comparativa de 3 estrategias)
-    y ejecuta periódicamente el ciclo programado del agente sobre cada nueva vela cerrada de 5m.
+    Inicializa los datos de mercado y ejecuta periódicamente el ciclo en vivo del agente
+    sobre cada nueva vela cerrada de 5m.
     """
     try:
         klines = fetch_btc_5m_klines(limit=96)
@@ -952,21 +1041,9 @@ def _bootstrap_and_schedule_final_agent():
         FAST_CACHE["ts"] = time.time()
         up_cents = POLY_5M_SYNC_CACHE.get("up_cents") or 51
         poly_prob = float(np.clip(up_cents / 100.0, 0.05, 0.95))
-
-        existing_replay = FINAL_AGENT.db.get_recent_decisions(mode="REPLAY", limit=25)
-        if len(existing_replay) < 20:
-            FINAL_AGENT.run_20_replay_cycles(raw_klines=klines, num_cycles=22)
-
-        existing_errors = FINAL_AGENT.db.get_recent_errors(limit=15)
-        if len(existing_errors) < 9:
-            FINAL_AGENT.demonstrate_all_9_errors(raw_klines=klines)
-        else:
-            FINAL_AGENT.demonstrate_all_9_errors(raw_klines=klines)
-
-        FINAL_AGENT.evaluate_three_strategies(raw_klines=klines)
         FINAL_AGENT.run_mandatory_7step_cycle(raw_klines=klines, poly_clob_prob=poly_prob, mode="LIVE")
     except Exception as exc:
-        print(f"[Aviso] Bootstrap inicial del Agente Final: {exc}")
+        print(f"[Aviso] Bootstrap inicial del Agente: {exc}")
 
     while True:
         time.sleep(15.0)
@@ -992,5 +1069,5 @@ if __name__ == "__main__":
     t_agent = threading.Thread(target=_bootstrap_and_schedule_final_agent, daemon=True)
     t_agent.start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), LayaDashboardHandler)
-    print(f"Servidor Multi-Agente Laya + Proyecto Final Polymarket activo en: http://localhost:{PORT}")
+    print(f"Servidor Laya AI + Polymarket BTC 5m activo en: http://localhost:{PORT}")
     server.serve_forever()

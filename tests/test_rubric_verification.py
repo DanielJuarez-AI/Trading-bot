@@ -53,6 +53,11 @@ class TestPolymarketFinalProjectRubric(unittest.TestCase):
         self.assertFalse(res["cloud_inference"])
         self.assertGreater(res["latency_ms"], 0.0)
         self.assertIn(res["proposal"]["action"], {"BUY", "HOLD", "SELL"})
+        self.assertIn("office_desk", res)
+        desk = res["office_desk"]
+        for member_key in ("laya_1", "laya_2", "qwen_brain"):
+            self.assertIn(member_key, desk)
+            self.assertGreater(float(desk[member_key].get("confidence_pct", 0.0)), 0.0)
 
     def test_02_private_api_and_secrets_10pts(self):
         """Criterio 2 (10 pts): Autenticación del Gateway y rechazo de claves ausentes o inválidas; sin secretos en UI."""
@@ -131,31 +136,63 @@ class TestPolymarketFinalProjectRubric(unittest.TestCase):
         self.assertFalse(risk_blocked["approved"])
         self.engine.set_human_control("START")
 
-    def test_06_nine_errors_persistence_and_20_cycles_15pts(self):
-        """Criterio 6 (15 pts): 9 escenarios de error, persistencia sin duplicados y >=20 ciclos Replay."""
-        err_suite = self.engine.demonstrate_all_9_errors(self.sample_klines)
-        self.assertEqual(err_suite["total_scenarios"], 9)
-        self.assertEqual(err_suite["passed_scenarios"], 9)
-        self.assertTrue(err_suite["all_9_verified"])
+    def test_06_sqlite_persistence_and_risk_guards(self):
+        """Persistencia SQLite, idempotencia de velas, guardas de saldo/cortos y payload limpio."""
+        self.engine.db.reset_portfolio(clear_replay=True)
+        self.engine.set_human_control("START")
 
-        replay_res = self.engine.run_20_replay_cycles(self.sample_klines, num_cycles=22)
-        self.assertGreaterEqual(replay_res["total_replay_cycles_verified"], 20)
-        self.assertTrue(replay_res["separated_from_live"])
+        dup_ts = 1900000900
+        self.engine.db.mark_candle_processed(
+            mode="TEST_DUP",
+            symbol=self.engine.symbol,
+            candle_timestamp=dup_ts,
+            candle_iso="2026-11-19T12:00:00Z",
+            btc_close=81500.0,
+            poly_prob=0.51,
+            data_age_sec=5.0,
+        )
+        dup_res = self.engine.evaluate_deterministic_risk(
+            llm_action="BUY",
+            symbol=self.engine.symbol,
+            candle_timestamp=dup_ts,
+            mode="TEST_DUP",
+            poly_clob_prob=0.51,
+            data_age_sec=5.0,
+        )
+        self.assertFalse(dup_res["approved"])
+        self.assertEqual(dup_res["risk_status"], "REJECTED_DUPLICATE_CANDLE")
 
-    def test_07_three_strategies_evaluation_10pts(self):
-        """Criterio 7 (10 pts): Comparación sin LLM, con LLM y Comprar y Mantener con mismo periodo y costos."""
-        comp = self.engine.evaluate_three_strategies(self.sample_klines)
-        strats = comp["strategies"]
-        for key in ("model_without_llm", "agent_with_llm", "buy_and_hold"):
-            self.assertIn(key, strats)
-            s = strats[key]
-            self.assertEqual(s["initial_capital_usdc"], 50000.0)
-            self.assertIn("net_return_usdc", s)
-            self.assertIn("max_drawdown_pct", s)
-            self.assertIn("win_rate_pct", s)
-            self.assertIn("operations_count", s)
-            self.assertIn("mean_latency_ms", s)
-            self.assertIn("rejected_actions", s)
+        bal_res = self.engine.evaluate_deterministic_risk(
+            llm_action="BUY",
+            symbol=self.engine.symbol,
+            candle_timestamp=1900000950,
+            mode="TEST_GUARD",
+            poly_clob_prob=0.52,
+            data_age_sec=5.0,
+            requested_order_usdc=999999.0,
+            remaining_window_sec=180,
+            point1_conf_pct=90.0,
+            point2_conf_pct=90.0,
+        )
+        self.assertFalse(bal_res["approved"])
+        self.assertEqual(bal_res["risk_status"], "REJECTED_INSUFFICIENT_BALANCE")
+
+        short_res = self.engine.evaluate_deterministic_risk(
+            llm_action="SELL",
+            symbol=self.engine.symbol,
+            candle_timestamp=1900000960,
+            mode="TEST_GUARD",
+            poly_clob_prob=0.52,
+            data_age_sec=5.0,
+        )
+        self.assertFalse(short_res["approved"])
+        self.assertEqual(short_res["risk_status"], "REJECTED_NO_SHORT_SELLING")
+
+        payload = self.engine.get_full_dashboard_payload(self.sample_klines, 0.51)
+        for required_key in ("agent_state", "window_timing", "latest_cycle", "recent_decisions_live"):
+            self.assertIn(required_key, payload)
+        for removed_key in ("strategy_comparison", "error_suite_summary", "recent_decisions_replay"):
+            self.assertNotIn(removed_key, payload)
 
     def test_08_dual_85_confidence_and_last_minute_lockout(self):
         """Punto 1 + Punto 2 > 85% para operar y bloqueo en el último minuto (<60s) con reinicio al siguiente periodo."""
