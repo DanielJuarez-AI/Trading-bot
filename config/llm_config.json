@@ -1,9 +1,10 @@
 {
   "version": "1.0.0",
-  "provider": "Ollama Local (Private Gateway Authenticated)",
+  "provider": "Ollama Local (Native Daemon Only)",
   "ollama_host": "http://127.0.0.1:11434",
-  "model_name": "qwen2.5-polymarket-quant:3b-local",
-  "model_version": "0.5.7-q4_K_M-local",
+  "model_name": "qwen2.5-3b-quant:latest",
+  "model_version": "ollama-native-q4_K_M",
+  "strict_native_ollama": true,
   "cloud_inference_allowed": false,
   "gateway_auth_required": true,
   "gateway_auth_header": "X-API-Key",

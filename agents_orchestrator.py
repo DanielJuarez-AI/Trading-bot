@@ -89,7 +89,22 @@ class AutoTrainerAgent:
         regime = scout_report["regime"]
 
         # Ajustar hiperparámetros dinámicamente según el régimen detectado por el Agente 1
-        if regime == "EXPLOSION_VOLATILIDAD":
+        if base_epochs <= 2:
+            if regime == "EXPLOSION_VOLATILIDAD":
+                rl_agent.lr = 0.022
+                rl_agent.epsilon = max(0.05, rl_agent.epsilon)
+                mode_desc = "Inferencia Estable (Alta Volatilidad)"
+            elif regime == "ALTA_VOLATILIDAD":
+                rl_agent.lr = 0.018
+                mode_desc = "Inferencia Estable (Vol Elevada)"
+            elif regime == "COMPRESION_BAJA_VOL":
+                rl_agent.lr = 0.011
+                mode_desc = "Conservación de Pesos (Baja Vol)"
+            else:
+                rl_agent.lr = 0.015
+                mode_desc = "Inferencia Calibrada (Sin Sobre-ajuste)"
+            epochs = max(1, int(base_epochs))
+        elif regime == "EXPLOSION_VOLATILIDAD":
             rl_agent.lr = 0.022
             rl_agent.epsilon = max(0.05, rl_agent.epsilon)
             epochs = max(base_epochs, 24) + feedback_bonus_epochs
@@ -454,64 +469,66 @@ class LayaMultiAgentOrchestrator:
         )
         self.last_feedback_epochs = exec_rep["feedback_bonus_epochs"]
 
-        # Bus de Mensajes Inter-Agente (Paquetes compartidos en este ciclo)
+        # Bus de Mensajes Inter-Agente (Oficina Quant: Laya-1, Laya-2, Cerebro Qwen & Compliance CLOB)
+        qwen_joint_conf_pct = round(
+            0.55 * min(float(trainer_rep["point1_model_confidence_pct"]), float(risk_rep["point2_risk_confidence_pct"]))
+            + 0.45 * ((float(trainer_rep["point1_model_confidence_pct"]) + float(risk_rep["point2_risk_confidence_pct"])) / 2.0),
+            1,
+        )
         message_bus: List[Dict[str, Any]] = [
             {
                 "id": "MSG-1",
                 "time": now_str,
-                "from": "MarketScoutAgent",
-                "to": "AutoTrainerAgent",
-                "channel": "TELEMETRIA_MERCADO_5M",
-                "summary": f"Régimen: {scout_rep['regime']} | Vol 5m: {scout_rep['current_vol_pct']}% | Liquidez: {scout_rep['liquidity_score']}/100",
+                "from": "Laya-1 (Señal 5m)",
+                "to": "Qwen (Cerebro CIO)",
+                "channel": "SEÑAL_Y_FLUJO_LAYA1",
+                "summary": f"Confianza Laya-1: {trainer_rep['point1_model_confidence_pct']}% (>85%={trainer_rep['point1_passes_85']}) | Régimen: {scout_rep['regime']} | Vol 5m: {scout_rep['current_vol_pct']}% | Umbral={trainer_rep['optimal_threshold']}",
                 "payload": {
                     "regime": scout_rep["regime"],
                     "btc_vol_5m_pct": scout_rep["current_vol_pct"],
                     "poly_prob_pct": scout_rep["poly_prob_pct"],
-                    "clob_spread_pct": scout_rep["clob_spread_pct"],
+                    "point1_model_confidence_pct": trainer_rep["point1_model_confidence_pct"],
+                    "point1_passes_85": trainer_rep["point1_passes_85"],
+                    "optimal_threshold": trainer_rep["optimal_threshold"],
                 },
             },
             {
                 "id": "MSG-2",
                 "time": now_str,
-                "from": "AutoTrainerAgent",
-                "to": "RiskManagerAgent",
-                "channel": "INFERENCIA_BOOLEANA_RL",
-                "summary": f"Booleano Bruto: {trainer_rep['raw_boolean']} | Punto 1 Modelo: {trainer_rep['point1_model_confidence_pct']}% (>85%={trainer_rep['point1_passes_85']}) | Umbral={trainer_rep['optimal_threshold']} | Calib: {trainer_rep['calibration_index_pct']}%",
+                "from": "Laya-2 (CLOB & Riesgo)",
+                "to": "Qwen (Cerebro CIO)",
+                "channel": "MICROESTRUCTURA_Y_KELLY_LAYA2",
+                "summary": f"Confianza Laya-2: {risk_rep['point2_risk_confidence_pct']}% | Edge: {risk_rep['net_edge_pct']}% | Spread: {scout_rep['clob_spread_pct']}% | Liquidez: {scout_rep['liquidity_score']}/100 | Kelly: ${risk_rep['stake_usd']}",
                 "payload": {
-                    "raw_boolean": trainer_rep["raw_boolean"],
-                    "confidence_pct": trainer_rep["latest_confidence_pct"],
-                    "point1_model_confidence_pct": trainer_rep["point1_model_confidence_pct"],
-                    "point1_passes_85": trainer_rep["point1_passes_85"],
-                    "optimal_threshold": trainer_rep["optimal_threshold"],
-                    "temperature": trainer_rep["temperature"],
-                    "epochs_run": trainer_rep["epochs_executed"],
+                    "point2_risk_confidence_pct": risk_rep["point2_risk_confidence_pct"],
+                    "net_edge_pct": risk_rep["net_edge_pct"],
+                    "clob_spread_pct": scout_rep["clob_spread_pct"],
+                    "liquidity_score": scout_rep["liquidity_score"],
+                    "kelly_stake_usd": risk_rep["stake_usd"],
                 },
             },
             {
                 "id": "MSG-3",
                 "time": now_str,
-                "from": "RiskManagerAgent",
-                "to": "ExecutionAuditorAgent",
-                "channel": "VALIDACION_KELLY_Y_VETO",
-                "summary": f"Decisión Final: {risk_rep['approved_boolean']} | Punto 2 Riesgo: {risk_rep['point2_risk_confidence_pct']}% | Dual>85%: {risk_rep['dual_85_passed']} | {risk_rep['veto_reason']}",
+                "from": "Qwen (Cerebro CIO)",
+                "to": "Compliance CLOB",
+                "channel": "VEREDICTO_CIO_Y_COMPLIANCE",
+                "summary": f"Confianza Qwen CIO: {qwen_joint_conf_pct}% | Decisión: {risk_rep['approved_boolean']} | Dual>85%: {risk_rep['dual_85_passed']} | {risk_rep['veto_reason']}",
                 "payload": {
+                    "qwen_confidence_pct": qwen_joint_conf_pct,
                     "approved_boolean": risk_rep["approved_boolean"],
                     "veto_applied": risk_rep["veto_applied"],
-                    "point1_model_confidence_pct": risk_rep["point1_model_confidence_pct"],
-                    "point2_risk_confidence_pct": risk_rep["point2_risk_confidence_pct"],
                     "dual_85_passed": risk_rep["dual_85_passed"],
                     "last_minute_locked": risk_rep["last_minute_locked"],
                     "remaining_window_sec": risk_rep["remaining_window_sec"],
-                    "net_edge_pct": risk_rep["net_edge_pct"],
-                    "kelly_stake_usd": risk_rep["stake_usd"],
                 },
             },
             {
                 "id": "MSG-4",
                 "time": now_str,
-                "from": "ExecutionAuditorAgent",
-                "to": "AutoTrainerAgent",
-                "channel": "RETROALIMENTACION_RECOMPENSA",
+                "from": "Compliance CLOB",
+                "to": "Laya-1 (Señal 5m)",
+                "channel": "FEEDBACK_Y_AUDITORIA_RL",
                 "summary": f"Estado: {exec_rep['status']} | Banca: ${exec_rep['bankroll_usd']} (PnL: ${exec_rep['cumulative_pnl_usd']}) | {exec_rep['feedback_signal']}",
                 "payload": {
                     "bankroll_usd": exec_rep["bankroll_usd"],
