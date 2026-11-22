@@ -72,9 +72,10 @@ export const PolymarketAgentDashboard: React.FC = () => {
         </div>
 
         <div className="human-controls">
-          <button onClick={() => sendControl('START')}>Iniciar</button>
+          <button onClick={() => sendControl(agentState.status === 'RUNNING' ? 'STOP' : 'START', false)}>
+            {agentState.status === 'RUNNING' ? 'Detener' : 'Iniciar'}
+          </button>
           <button onClick={() => sendControl('PAUSE')}>Pausar</button>
-          <button onClick={() => sendControl('STOP', false)}>Detener</button>
           {agentState.position_shares > 0 && (
             <button onClick={() => sendControl('STOP', true)}>Detener y Liquidar</button>
           )}

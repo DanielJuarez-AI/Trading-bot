@@ -4596,9 +4596,13 @@
               </div>
 
               <div class="agent-actions-bar">
-                <button class="btn-primary" onclick="window.triggerAgentControl('START', false)">▶ Iniciar</button>
+                <button
+                  id="btnAgentToggleStartStop"
+                  class="${(st.status || 'RUNNING') === 'RUNNING' ? 'btn-danger' : 'btn-primary'}"
+                  onclick="window.triggerAgentControl('${(st.status || 'RUNNING') === 'RUNNING' ? 'STOP' : 'START'}', false)">
+                  ${(st.status || 'RUNNING') === 'RUNNING' ? '⏹ Detener' : '▶ Iniciar'}
+                </button>
                 <button class="btn-warn" onclick="window.triggerAgentControl('PAUSE', false)">⏸ Pausar</button>
-                <button class="btn-danger" onclick="window.triggerAgentControl('STOP', false)">⏹ Detener</button>
                 <button class="btn-ghost" onclick="window.triggerAgentCycle()">🔄 Ejecutar Ciclo</button>
               </div>
             </div>
