@@ -89,7 +89,10 @@ class AutoTrainerAgent:
         regime = scout_report["regime"]
 
         # Ajustar hiperparámetros dinámicamente según el régimen detectado por el Agente 1
-        if base_epochs <= 2:
+        if int(base_epochs) <= 0:
+            epochs = 0
+            mode_desc = "Inferencia Pura (Sin Reentrenamiento en Lectura HTTP)"
+        elif base_epochs <= 2:
             if regime == "EXPLOSION_VOLATILIDAD":
                 rl_agent.lr = 0.022
                 rl_agent.epsilon = max(0.05, rl_agent.epsilon)

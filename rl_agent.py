@@ -163,7 +163,59 @@ class LayaRLAgent:
 
         # Evaluar calibración antes del refuerzo
         probs_before, _, _ = self.forward_actor(X_states)
-        brier_before = float(np.mean((probs_before.flatten() - y_true_high_vol) ** 2))
+        p_before_flat = probs_before.flatten()
+        brier_before = float(np.mean((p_before_flat - y_true_high_vol) ** 2))
+
+        if int(epochs_per_update) <= 0:
+            greedy_actions = (p_before_flat >= self.optimal_threshold).astype(np.float64)
+            eval_rewards, _ = self.compute_market_rewards(
+                actions=greedy_actions,
+                probs=p_before_flat,
+                y_true_high_vol=y_true_high_vol,
+                parkinson_vol=parkinson_vol,
+                poly_delta=poly_delta,
+                clob_spread=clob_spread,
+            )
+            values, _, _ = self.forward_critic(X_states)
+            v_flat = values.flatten()
+            v_next = np.roll(v_flat, -1)
+            v_next[-1] = 0.0
+            eval_advantages = (eval_rewards + self.gamma * v_next) - v_flat
+
+            confidence_score = float(1.0 - min(0.99, brier_before))
+            calib_score_pct = confidence_score * 100.0
+            latest_prob_pct = float(p_before_flat[-1]) * 100.0
+            point1_conf = round(
+                float(np.clip(0.55 * calib_score_pct + 0.45 * latest_prob_pct, 0.0, 99.5)),
+                2,
+            )
+            final_actions = (p_before_flat >= self.optimal_threshold).astype(int)
+            true_bets = final_actions == 1
+            win_rate = (
+                float(np.mean(y_true_high_vol[true_bets] == 1.0))
+                if np.any(true_bets)
+                else float(np.mean(final_actions == y_true_high_vol))
+            )
+            return {
+                "probs": p_before_flat,
+                "rewards": eval_rewards,
+                "advantages": eval_advantages,
+                "episodes_trained": self.episodes_trained,
+                "total_rl_steps": self.total_rl_steps,
+                "epsilon": self.epsilon,
+                "temperature": round(self.temperature, 4),
+                "optimal_threshold": self.optimal_threshold,
+                "brier_before": round(brier_before, 4),
+                "brier_after": round(brier_before, 4),
+                "calibration_index_pct": round(confidence_score * 100.0, 2),
+                "point1_model_confidence_pct": point1_conf,
+                "avg_reward": round(float(np.mean(eval_rewards)), 4),
+                "cumulative_reward": round(float(np.sum(eval_rewards)), 2),
+                "param_delta_norm": round(self.param_delta_norm, 5),
+                "win_rate_pct": round(win_rate * 100.0, 2),
+                "reward_history": self.reward_history,
+                "calibration_history": self.confidence_calibration_history,
+            }
 
         last_rewards = np.zeros(n)
         last_advantages = np.zeros(n)

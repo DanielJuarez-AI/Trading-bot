@@ -1,10 +1,13 @@
 import json
 import math
 import os
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 import numpy as np
+import requests
+from requests.adapters import HTTPAdapter
 
 import ollama_gateway
 from ollama_gateway import PrivateOllamaGateway, load_server_env
@@ -50,6 +53,14 @@ class PolymarketFinalAgentEngine:
 
         self.symbol = str(os.environ.get("POLYMARKET_SYMBOL", "POLY-BTC-5M"))
         self.last_cycle_report: Optional[Dict[str, Any]] = None
+        self._clob_lock = threading.Lock()
+        self._clob_cache: Dict[str, Any] = {"ts": 0.0, "token_id": "", "book": None}
+        self.clob_ttl_sec = 1.5
+        self._http_session = requests.Session()
+        _adapter = HTTPAdapter(pool_connections=6, pool_maxsize=12, max_retries=0)
+        self._http_session.mount("http://", _adapter)
+        self._http_session.mount("https://", _adapter)
+        self._http_session.headers.update({"Connection": "keep-alive"})
 
     @staticmethod
     def _load_json(path: str) -> Dict[str, Any]:
@@ -657,16 +668,19 @@ class PolymarketFinalAgentEngine:
         llm_action: str,
         risk_eval: Dict[str, Any],
         poly_clob_prob: float,
+        outcome_side: str = "UP",
+        slippage_bps_override: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         Paso 6 del Ciclo Obligatorio:
         Ejecutar en Paper, guardar la decisión y actualizar efectivo, posición y patrimonio.
         Respeta saldo, tamaño mínimo, precisión (4 decimales en prob, 2 en shares),
-        costo 0.0% y supuesto de deslizamiento documentado (15 bps).
+        costo 0.0%, soporte UP/DOWN y deslizamiento dinámico L2 (fallback 15 bps).
         """
         state = self.db.get_state()
         cash_usdc = float(state["cash_usdc"])
         pos_shares = float(state["position_shares"])
+        position_side = str(state.get("position_side", "FLAT")).upper()
         avg_entry = float(state["avg_entry_prob"])
         realized_pnl = float(state["realized_pnl_usdc"])
         daily_pnl = float(state["daily_pnl_usdc"])
@@ -676,9 +690,14 @@ class PolymarketFinalAgentEngine:
         rej_count = int(state["rejected_orders_count"])
         total_cycles = int(state["total_cycles"]) + 1
 
-        slippage_bps = float(self.risk_config.get("slippage_assumption_bps", 15.0))
-        slip_prob = slippage_bps / 10000.0  # 0.0015
+        default_bps = float(self.risk_config.get("slippage_assumption_bps", 15.0))
+        slippage_bps = float(slippage_bps_override) if slippage_bps_override is not None else default_bps
+        slip_prob = slippage_bps / 10000.0
         fee_rate_pct = float(self.risk_config.get("fee_rate_pct", 0.0))  # 0.0% obligatorio
+
+        clean_side = "DOWN" if str(outcome_side or "UP").strip().upper() == "DOWN" else "UP"
+        active_side = position_side if (pos_shares > 0 and position_side in ("UP", "DOWN")) else clean_side
+        mark_prob = round(float(np.clip(1.0 - poly_clob_prob if active_side == "DOWN" else poly_clob_prob, 0.02, 0.98)), 4)
 
         approved = bool(risk_eval["approved"])
         final_action = str(risk_eval["final_action"])
@@ -688,7 +707,7 @@ class PolymarketFinalAgentEngine:
 
         if not approved and llm_action in ("BUY", "SELL"):
             rej_count += 1
-            pos_val = round(pos_shares * poly_clob_prob, 2)
+            pos_val = round(pos_shares * mark_prob, 2)
             eq_now = round(cash_usdc + pos_val, 2)
             self.db.record_paper_order(
                 {
@@ -698,10 +717,11 @@ class PolymarketFinalAgentEngine:
                     "candle_timestamp": candle_timestamp,
                     "candle_iso": candle_iso,
                     "side": llm_action,
+                    "outcome_side": active_side,
                     "status": "REJECTED",
                     "requested_usdc": req_usdc,
                     "executed_usdc": 0.0,
-                    "exec_price_prob": round(poly_clob_prob, 4),
+                    "exec_price_prob": mark_prob,
                     "slippage_bps": slippage_bps,
                     "shares_delta": 0.0,
                     "fee_rate_pct": fee_rate_pct,
@@ -714,7 +734,9 @@ class PolymarketFinalAgentEngine:
                 }
             )
         elif approved and final_action == "BUY" and req_usdc > 0:
-            exec_price = round(min(0.99, poly_clob_prob + slip_prob), 4)
+            buy_side = position_side if (pos_shares > 0 and position_side in ("UP", "DOWN")) else clean_side
+            mark_prob = round(float(np.clip(1.0 - poly_clob_prob if buy_side == "DOWN" else poly_clob_prob, 0.02, 0.98)), 4)
+            exec_price = round(min(0.99, mark_prob + slip_prob), 4)
             shares_bought = round(req_usdc / exec_price, 2)
             executed_usdc = round(shares_bought * exec_price, 2)
             fee_usdc = round(executed_usdc * (fee_rate_pct / 100.0), 2)  # 0.00 USDC
@@ -727,9 +749,10 @@ class PolymarketFinalAgentEngine:
             )
             cash_usdc = round(cash_usdc - total_cost, 2)
             pos_shares = new_total_shares
+            position_side = buy_side
             exec_count += 1
 
-            pos_val = round(pos_shares * poly_clob_prob, 2)
+            pos_val = round(pos_shares * mark_prob, 2)
             eq_now = round(cash_usdc + pos_val, 2)
             order_id = self.db.record_paper_order(
                 {
@@ -739,6 +762,7 @@ class PolymarketFinalAgentEngine:
                     "candle_timestamp": candle_timestamp,
                     "candle_iso": candle_iso,
                     "side": "BUY",
+                    "outcome_side": buy_side,
                     "status": "EXECUTED",
                     "requested_usdc": req_usdc,
                     "executed_usdc": executed_usdc,
@@ -754,10 +778,18 @@ class PolymarketFinalAgentEngine:
                     "reason": risk_eval["reason"],
                 }
             )
-            order_record = {"order_id": order_id, "side": "BUY", "shares": shares_bought, "exec_price": exec_price}
+            order_record = {
+                "order_id": order_id,
+                "side": "BUY",
+                "outcome_side": buy_side,
+                "shares": shares_bought,
+                "exec_price": exec_price,
+            }
 
         elif approved and final_action == "SELL" and pos_shares > 0:
-            exec_price = round(max(0.01, poly_clob_prob - slip_prob), 4)
+            sell_side = position_side if position_side in ("UP", "DOWN") else clean_side
+            mark_prob = round(float(np.clip(1.0 - poly_clob_prob if sell_side == "DOWN" else poly_clob_prob, 0.02, 0.98)), 4)
+            exec_price = round(max(0.01, mark_prob - slip_prob), 4)
             shares_sold = round(pos_shares, 2)
             gross_proceeds = round(shares_sold * exec_price, 2)
             fee_usdc = round(gross_proceeds * (fee_rate_pct / 100.0), 2)  # 0.00 USDC
@@ -766,6 +798,7 @@ class PolymarketFinalAgentEngine:
 
             cash_usdc = round(cash_usdc + net_proceeds, 2)
             pos_shares = 0.0
+            position_side = "FLAT"
             avg_entry = 0.0
             realized_pnl = round(realized_pnl + trade_pnl, 2)
             daily_pnl = round(daily_pnl + trade_pnl, 2)
@@ -780,6 +813,7 @@ class PolymarketFinalAgentEngine:
                     "candle_timestamp": candle_timestamp,
                     "candle_iso": candle_iso,
                     "side": "SELL",
+                    "outcome_side": sell_side,
                     "status": "EXECUTED",
                     "requested_usdc": gross_proceeds,
                     "executed_usdc": net_proceeds,
@@ -795,9 +829,17 @@ class PolymarketFinalAgentEngine:
                     "reason": risk_eval["reason"],
                 }
             )
-            order_record = {"order_id": order_id, "side": "SELL", "shares": shares_sold, "exec_price": exec_price}
+            order_record = {
+                "order_id": order_id,
+                "side": "SELL",
+                "outcome_side": sell_side,
+                "shares": shares_sold,
+                "exec_price": exec_price,
+            }
 
-        pos_val = round(pos_shares * poly_clob_prob, 2)
+        if pos_shares <= 0.0:
+            position_side = "FLAT"
+        pos_val = round(pos_shares * mark_prob, 2)
         total_equity = round(cash_usdc + pos_val, 2)
         if total_equity > peak_equity:
             peak_equity = total_equity
@@ -808,8 +850,9 @@ class PolymarketFinalAgentEngine:
         updated_state = self.db.update_state(
             cash_usdc=cash_usdc,
             position_shares=pos_shares,
+            position_side=position_side,
             avg_entry_prob=avg_entry,
-            last_mark_prob=round(poly_clob_prob, 4),
+            last_mark_prob=mark_prob,
             realized_pnl_usdc=realized_pnl,
             daily_pnl_usdc=daily_pnl,
             peak_equity_usdc=peak_equity,
@@ -827,7 +870,7 @@ class PolymarketFinalAgentEngine:
             candle_iso=candle_iso,
             cash_usdc=cash_usdc,
             position_shares=pos_shares,
-            mark_prob=poly_clob_prob,
+            mark_prob=mark_prob,
             total_equity_usdc=total_equity,
             drawdown_pct=current_dd,
         )
@@ -840,6 +883,184 @@ class PolymarketFinalAgentEngine:
     # =========================================================================
     # CICLO COMPLETO DE 7 PASOS
     # =========================================================================
+    @staticmethod
+    def _estimate_l2_slippage_bps(
+        book_metrics: Dict[str, Any],
+        mid_prob: float,
+        order_usdc: float = 2500.0,
+        default_bps: float = 15.0,
+    ) -> float:
+        """Estima el slippage esperado sobre niveles L2 (`asks`/`bids`) con respaldo seguro a `default_bps`."""
+        levels = book_metrics.get("asks") or book_metrics.get("bids") or []
+        if isinstance(levels, list) and levels:
+            remaining_usdc = max(10.0, float(order_usdc))
+            total_cost = 0.0
+            total_shares = 0.0
+            for lvl in levels:
+                try:
+                    p = float(lvl["price"])
+                    s = float(lvl["size"])
+                    if p <= 0.0 or s <= 0.0:
+                        continue
+                    lvl_usdc = p * s
+                    take_usdc = min(remaining_usdc, lvl_usdc)
+                    total_cost += take_usdc
+                    total_shares += take_usdc / p
+                    remaining_usdc -= take_usdc
+                    if remaining_usdc <= 1e-6:
+                        break
+                except Exception:
+                    continue
+            if total_shares > 0.0:
+                vwap = total_cost / total_shares
+                delta_bps = abs(vwap - mid_prob) * 10000.0
+                return round(float(np.clip(delta_bps, 5.0, 150.0)), 2)
+
+        raw_spread = float(book_metrics.get("spread", 0.015))
+        depth_usd = max(250.0, float(book_metrics.get("depth_usd", 1850.0)))
+        if not book_metrics:
+            return round(default_bps, 2)
+        est_bps = (raw_spread * 0.5 + (float(order_usdc) / depth_usd) * 0.0004) * 10000.0
+        return round(float(np.clip(max(default_bps * 0.5, est_bps), 5.0, 120.0)), 2)
+
+    @classmethod
+    def _resolve_clob_l2_metrics(
+        cls,
+        book_metrics: Optional[Dict[str, Any]],
+        poly_clob_prob: float,
+        order_usdc: float = 2500.0,
+        default_bps: float = 15.0,
+    ) -> Dict[str, Any]:
+        """Normaliza métricas reales del libro CLOB L2 con respaldo seguro ante fallos."""
+        safe_mid = round(float(np.clip(poly_clob_prob, 0.02, 0.98)), 4)
+        if not isinstance(book_metrics, dict) or not book_metrics:
+            return {
+                "mid": safe_mid,
+                "spread": 0.015,
+                "spread_pct": 1.5,
+                "imbalance": 0.0,
+                "depth_usd": 1850.0,
+                "estimated_slippage_bps": round(default_bps, 2),
+                "source": "fallback_safe",
+            }
+        try:
+            raw_spread = float(book_metrics.get("spread", 0.015))
+            spread_pct = (
+                float(book_metrics["spread_pct"])
+                if book_metrics.get("spread_pct") is not None
+                else raw_spread * 100.0
+            )
+            imbalance = float(book_metrics.get("imbalance", 0.0))
+            depth_usd = float(book_metrics.get("depth_usd", 1850.0))
+            raw_mid = book_metrics.get("mid")
+            mid_val = float(raw_mid) if raw_mid is not None else safe_mid
+            slip_bps = cls._estimate_l2_slippage_bps(
+                book_metrics, mid_prob=mid_val, order_usdc=order_usdc, default_bps=default_bps
+            )
+            return {
+                "mid": round(float(np.clip(mid_val, 0.01, 0.99)), 4),
+                "spread": round(max(0.001, raw_spread), 4),
+                "spread_pct": round(max(0.05, spread_pct), 3),
+                "imbalance": round(float(np.clip(imbalance, -1.0, 1.0)), 4),
+                "depth_usd": round(max(0.0, depth_usd), 2),
+                "estimated_slippage_bps": slip_bps,
+                "source": "clob_l2_live",
+            }
+        except Exception:
+            return {
+                "mid": safe_mid,
+                "spread": 0.015,
+                "spread_pct": 1.5,
+                "imbalance": 0.0,
+                "depth_usd": 1850.0,
+                "estimated_slippage_bps": round(default_bps, 2),
+                "source": "fallback_safe",
+            }
+
+    def fetch_or_get_cached_clob_l2(
+        self,
+        poly_clob_prob: float,
+        book_metrics: Optional[Dict[str, Any]] = None,
+        token_id: str = "",
+        order_usdc: float = 2500.0,
+    ) -> Dict[str, Any]:
+        """Obtiene telemetría CLOB L2 usando caché thread-safe de corto plazo (`TTL 1.5s`)."""
+        default_bps = float(self.risk_config.get("slippage_assumption_bps", 15.0))
+        if isinstance(book_metrics, dict) and book_metrics:
+            resolved = self._resolve_clob_l2_metrics(
+                book_metrics, poly_clob_prob, order_usdc=order_usdc, default_bps=default_bps
+            )
+            with self._clob_lock:
+                self._clob_cache = {"ts": time.time(), "token_id": str(token_id or ""), "book": resolved}
+            return resolved
+
+        now_ts = time.time()
+        clean_tid = str(token_id or "").strip()
+        if clean_tid:
+            with self._clob_lock:
+                cached = self._clob_cache
+                if (
+                    isinstance(cached.get("book"), dict)
+                    and (now_ts - float(cached.get("ts") or 0.0)) < self.clob_ttl_sec
+                    and cached.get("token_id") == clean_tid
+                ):
+                    return dict(cached["book"])
+
+        if clean_tid:
+            clob_base = str(os.environ.get("POLYMARKET_CLOB_API_URL", "https://clob.polymarket.com")).rstrip("/")
+            try:
+                resp = self._http_session.get(
+                    f"{clob_base}/book",
+                    params={"token_id": clean_tid},
+                    headers={"Accept": "application/json", "User-Agent": "Laya-Polymarket/1.3.0"},
+                    timeout=2.0,
+                )
+                resp.raise_for_status()
+                raw_book = resp.json()
+                bids = sorted(
+                    [
+                        {"price": round(float(b["price"]), 3), "size": round(float(b["size"]), 1)}
+                        for b in raw_book.get("bids", [])
+                        if b.get("price") is not None and b.get("size") is not None
+                    ],
+                    key=lambda x: x["price"],
+                    reverse=True,
+                )[:5]
+                asks = sorted(
+                    [
+                        {"price": round(float(a["price"]), 3), "size": round(float(a["size"]), 1)}
+                        for a in raw_book.get("asks", [])
+                        if a.get("price") is not None and a.get("size") is not None
+                    ],
+                    key=lambda x: x["price"],
+                )[:5]
+                if bids and asks:
+                    best_b, best_a = bids[0]["price"], asks[0]["price"]
+                    bv = sum(b["size"] for b in bids)
+                    av = sum(a["size"] for a in asks)
+                    depth_usd = round(
+                        sum(b["price"] * b["size"] for b in bids) + sum(a["price"] * a["size"] for a in asks),
+                        2,
+                    )
+                    live_raw = {
+                        "mid": round((best_b + best_a) / 2.0, 4),
+                        "spread": round(max(0.001, best_a - best_b), 4),
+                        "imbalance": round((bv - av) / (bv + av + 1e-8), 4),
+                        "depth_usd": depth_usd,
+                        "bids": bids,
+                        "asks": asks,
+                    }
+                    resolved = self._resolve_clob_l2_metrics(
+                        live_raw, poly_clob_prob, order_usdc=order_usdc, default_bps=default_bps
+                    )
+                    with self._clob_lock:
+                        self._clob_cache = {"ts": time.time(), "token_id": clean_tid, "book": resolved}
+                    return resolved
+            except Exception:
+                pass
+
+        return self._resolve_clob_l2_metrics(None, poly_clob_prob, order_usdc=order_usdc, default_bps=default_bps)
+
     def run_mandatory_7step_cycle(
         self,
         raw_klines: List[Any],
@@ -849,6 +1070,8 @@ class PolymarketFinalAgentEngine:
         now_utc_sec: Optional[float] = None,
         requested_order_usdc: Optional[float] = None,
         remaining_window_sec: Optional[int] = None,
+        book_metrics: Optional[Dict[str, Any]] = None,
+        token_id: str = "",
     ) -> Dict[str, Any]:
         """
         Ejecuta de principio a fin los 7 pasos obligatorios de la Sección 15.
@@ -898,8 +1121,21 @@ class PolymarketFinalAgentEngine:
         )
 
         current_state = self.db.get_state()
+        default_req_usdc = float(
+            requested_order_usdc
+            if requested_order_usdc is not None
+            else self.risk_config.get("default_order_size_usdc", 2500.0)
+        )
+        clob_l2 = self.fetch_or_get_cached_clob_l2(
+            poly_clob_prob=clean_poly_prob,
+            book_metrics=book_metrics,
+            token_id=token_id,
+            order_usdc=default_req_usdc,
+        )
+        target_outcome_side = "UP" if step2_forecast["model_forecast_prob"] >= clean_poly_prob else "DOWN"
+        cur_pos_side = str(current_state.get("position_side", "FLAT")).upper()
 
-        # Paso 3 y 4: Consultar Ollama Local por Gateway Privado (Oficina Quant: 2x laya + Cerebro Qwen) y validar JSON
+        # Paso 3 y 4: Consultar Ollama Local por Gateway Privado (Oficina Quant: Scouts Laya + Cerebro CIO) y validar JSON
         structured_obs = {
             "symbol": self.symbol,
             "market_question": market_question,
@@ -915,6 +1151,13 @@ class PolymarketFinalAgentEngine:
             "remaining_window_sec": effective_rem_sec,
             "exposure_pct": current_state.get("exposure_pct", 0.0),
             "optimal_threshold": step2_forecast["optimal_threshold"],
+            "spread_pct": clob_l2["spread_pct"],
+            "imbalance": clob_l2["imbalance"],
+            "depth_usd": clob_l2["depth_usd"],
+            "estimated_slippage_bps": clob_l2["estimated_slippage_bps"],
+            "target_outcome_side": target_outcome_side,
+            "position_side": cur_pos_side,
+            "clob_l2": clob_l2,
             "indicators": step2_forecast["indicators"],
             "position_shares": current_state["position_shares"],
             "avg_entry_prob": current_state["avg_entry_prob"],
@@ -940,8 +1183,13 @@ class PolymarketFinalAgentEngine:
         effective_action = llm_action
         pos_shares_open = float(current_state.get("position_shares", 0.0))
         avg_entry_open = float(current_state.get("avg_entry_prob", 0.0))
+        open_side_for_eval = cur_pos_side if (pos_shares_open > 0 and cur_pos_side in ("UP", "DOWN")) else target_outcome_side
+        mark_prob_for_eval = round(
+            float(np.clip(1.0 - clean_poly_prob if open_side_for_eval == "DOWN" else clean_poly_prob, 0.02, 0.98)),
+            4,
+        )
         if pos_shares_open > 0 and (
-            clean_poly_prob > avg_entry_open + 0.002
+            mark_prob_for_eval > avg_entry_open + 0.002
             or step2_forecast.get("model_signal") == "SELL"
         ):
             effective_action = "SELL"
@@ -953,7 +1201,7 @@ class PolymarketFinalAgentEngine:
             symbol=self.symbol,
             candle_timestamp=candle_ts,
             mode=mode,
-            poly_clob_prob=clean_poly_prob,
+            poly_clob_prob=mark_prob_for_eval,
             data_age_sec=data_age_sec,
             requested_order_usdc=requested_order_usdc,
             remaining_window_sec=effective_rem_sec,
@@ -1014,6 +1262,8 @@ class PolymarketFinalAgentEngine:
             llm_action=effective_action,
             risk_eval=risk_eval,
             poly_clob_prob=clean_poly_prob,
+            outcome_side=target_outcome_side,
+            slippage_bps_override=clob_l2["estimated_slippage_bps"],
         )
         new_state = exec_out["state"]
 
@@ -1160,7 +1410,12 @@ class PolymarketFinalAgentEngine:
         )
         return {"ok": False, "blocked": True, "error_code": "REAL_ORDER_BLOCKED", "message": msg}
 
-    def get_full_dashboard_payload(self, raw_klines: List[Any], poly_clob_prob: float) -> Dict[str, Any]:
+    def get_full_dashboard_payload(
+        self,
+        raw_klines: List[Any],
+        poly_clob_prob: float,
+        book_metrics: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
         Devuelve el estado consolidado en vivo para la UI del agente financiero.
         """
@@ -1169,35 +1424,76 @@ class PolymarketFinalAgentEngine:
                 raw_klines=raw_klines,
                 poly_clob_prob=poly_clob_prob,
                 mode="LIVE",
+                book_metrics=book_metrics,
             )
 
         state = self.db.get_state()
         window_timing = self.get_window_timing()
+        available_models = self.gateway.refresh_available_models()
+        supported_models = (
+            self.gateway.get_supported_models()
+            if hasattr(self.gateway, "get_supported_models")
+            else available_models
+        )
+        office_scout_mode = getattr(self.gateway, "office_scout_mode", "deterministic_fast")
+        scout_llm_model = getattr(self.gateway, "scout_llm_model", "qwen3:1.7b")
+        scout_label = (
+            "LayaRL-Deterministic (<2ms)"
+            if office_scout_mode == "deterministic_fast"
+            else scout_llm_model
+        )
+        exec_model = (
+            self.gateway._resolve_executable_model(self.gateway.model_name)
+            if hasattr(self.gateway, "_resolve_executable_model")
+            else self.gateway.model_name
+        )
+        provider_mode = getattr(self.gateway, "provider_mode", "local")
+        api_model = getattr(self.gateway, "api_model", "qwen3:14b")
+        api_configured = (
+            self.gateway.is_api_configured()
+            if hasattr(self.gateway, "is_api_configured")
+            else False
+        )
+        active_cio_display = api_model if provider_mode == "api" else self.gateway.model_name
         return {
             "agent_state": state,
             "window_timing": window_timing,
             "latest_cycle": self.last_cycle_report,
             "risk_config": self.risk_config,
             "llm_config": {
+                "provider_mode": provider_mode,
+                "supported_provider_modes": ["local", "api"],
+                "api_model": api_model,
+                "api_configured": api_configured,
                 "model_name": self.gateway.model_name,
-                "scout_model": getattr(self.gateway, "scout_model", "laya:latest"),
-                "brain_model": self.gateway.model_name,
-                "model_version": self.gateway.model_version,
-                "available_models": self.gateway.refresh_available_models(),
+                "active_cio_model": active_cio_display,
+                "executable_model": api_model if provider_mode == "api" else exec_model,
+                "scout_model": getattr(self.gateway, "scout_model", scout_label),
+                "scout_llm_model": scout_llm_model,
+                "office_scout_mode": office_scout_mode,
+                "supported_scout_modes": ["deterministic_fast", "llm_scouts"],
+                "brain_model": active_cio_display,
+                "model_version": "external-api" if provider_mode == "api" else self.gateway.model_version,
+                "available_models": available_models,
+                "supported_models": supported_models,
                 "office_roles": {
-                    "laya_1": "Analista de Señal y Flujo (laya:latest)",
-                    "laya_2": "Analista de Libro L2 y Riesgo (laya:latest)",
-                    "qwen_brain": f"Cerebro CIO ({self.gateway.model_name})",
+                    "laya_1": f"Analista de Señal y Flujo ({scout_label})",
+                    "laya_2": f"Analista de Libro L2 y Riesgo ({scout_label})",
+                    "qwen_brain": f"Cerebro CIO ({active_cio_display} • {'API' if provider_mode == 'api' else 'Local'})",
                 },
-                "hardware": self.gateway.hardware,
+                "hardware": "API Externa" if provider_mode == "api" else self.gateway.hardware,
                 "ollama_host": self.gateway.ollama_host,
-                "cloud_inference": False,
+                "cloud_inference": bool(provider_mode == "api"),
                 "gateway_auth_enabled": True,
                 "tools_permissions": self.llm_config.get("tools_permissions", []),
                 "engine_mode": (
-                    "Motor Cuantitativo Local Embebido"
-                    if getattr(ollama_gateway, "USING_EMBEDDED_FALLBACK", False)
-                    else "Ollama Daemon Nativo"
+                    f"API Externa ({api_model})"
+                    if provider_mode == "api"
+                    else (
+                        "Motor Cuantitativo Local Embebido"
+                        if getattr(ollama_gateway, "USING_EMBEDDED_FALLBACK", False)
+                        else "Ollama Daemon Nativo"
+                    )
                 ),
                 "using_embedded_fallback": bool(
                     getattr(ollama_gateway, "USING_EMBEDDED_FALLBACK", False)
