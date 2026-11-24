@@ -25,6 +25,8 @@ class PolymarketSQLitePersistence:
         self.db_path = db_path
         self.initial_capital = float(initial_capital)
         self._lock = threading.RLock()
+        self._state_cache: Optional[Dict[str, Any]] = None
+        self._processed_candles_cache: set = set()
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         self._init_schema()
 
@@ -34,6 +36,8 @@ class PolymarketSQLitePersistence:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA temp_store=MEMORY;")
+        conn.execute("PRAGMA cache_size=-16000;")
         try:
             with conn:
                 yield conn
@@ -175,22 +179,46 @@ class PolymarketSQLitePersistence:
                     """,
                     (self.initial_capital, self.initial_capital, now_iso),
                 )
+
+            # Migración retrocompatible para soporte UP / DOWN
+            state_cols = {row["name"] for row in conn.execute("PRAGMA table_info(agent_state)").fetchall()}
+            if "position_side" not in state_cols:
+                conn.execute("ALTER TABLE agent_state ADD COLUMN position_side TEXT NOT NULL DEFAULT 'FLAT'")
+
+            order_cols = {row["name"] for row in conn.execute("PRAGMA table_info(paper_orders)").fetchall()}
+            if "outcome_side" not in order_cols:
+                conn.execute("ALTER TABLE paper_orders ADD COLUMN outcome_side TEXT NOT NULL DEFAULT 'UP'")
+
             conn.commit()
+            rows_keys = conn.execute("SELECT candle_key FROM processed_candles").fetchall()
+            self._processed_candles_cache = {str(r["candle_key"]) for r in rows_keys}
+            self._state_cache = None
+
+    def _build_state_dict(self, row: sqlite3.Row) -> Dict[str, Any]:
+        d = dict(row)
+        d.setdefault("position_side", "FLAT")
+        pos_shares = float(d["position_shares"])
+        if pos_shares <= 0.0 and str(d.get("position_side", "FLAT")).upper() != "FLAT":
+            d["position_side"] = "FLAT"
+        pos_val = round(pos_shares * float(d["last_mark_prob"]), 2)
+        total_eq = round(float(d["cash_usdc"]) + pos_val, 2)
+        d["position_value_usdc"] = pos_val
+        d["total_equity_usdc"] = total_eq
+        d["net_pnl_usdc"] = round(total_eq - self.initial_capital, 2)
+        d["net_return_pct"] = round(((total_eq - self.initial_capital) / self.initial_capital) * 100.0, 3)
+        d["exposure_pct"] = round((pos_val / max(1.0, total_eq)) * 100.0, 2)
+        return d
 
     def get_state(self) -> Dict[str, Any]:
-        with self._lock, self._connect() as conn:
-            row = conn.execute("SELECT * FROM agent_state WHERE id = 1").fetchone()
-            if not row:
-                return {}
-            d = dict(row)
-            pos_val = round(float(d["position_shares"]) * float(d["last_mark_prob"]), 2)
-            total_eq = round(float(d["cash_usdc"]) + pos_val, 2)
-            d["position_value_usdc"] = pos_val
-            d["total_equity_usdc"] = total_eq
-            d["net_pnl_usdc"] = round(total_eq - self.initial_capital, 2)
-            d["net_return_pct"] = round(((total_eq - self.initial_capital) / self.initial_capital) * 100.0, 3)
-            d["exposure_pct"] = round((pos_val / max(1.0, total_eq)) * 100.0, 2)
-            return d
+        with self._lock:
+            if self._state_cache is not None:
+                return dict(self._state_cache)
+            with self._connect() as conn:
+                row = conn.execute("SELECT * FROM agent_state WHERE id = 1").fetchone()
+                if not row:
+                    return {}
+                self._state_cache = self._build_state_dict(row)
+                return dict(self._state_cache)
 
     def update_state(self, **kwargs) -> Dict[str, Any]:
         if not kwargs:
@@ -202,15 +230,22 @@ class PolymarketSQLitePersistence:
         with self._lock, self._connect() as conn:
             conn.execute(f"UPDATE agent_state SET {cols} WHERE id = 1", vals)
             conn.commit()
+            self._state_cache = None
         return self.get_state()
 
     def is_candle_processed(self, mode: str, symbol: str, candle_timestamp: int) -> bool:
         key = f"{mode}:{symbol}:{int(candle_timestamp)}"
-        with self._lock, self._connect() as conn:
-            row = conn.execute(
-                "SELECT candle_key FROM processed_candles WHERE candle_key = ?", (key,)
-            ).fetchone()
-            return row is not None
+        with self._lock:
+            if key in self._processed_candles_cache:
+                return True
+            with self._connect() as conn:
+                row = conn.execute(
+                    "SELECT candle_key FROM processed_candles WHERE candle_key = ?", (key,)
+                ).fetchone()
+                if row is not None:
+                    self._processed_candles_cache.add(key)
+                    return True
+                return False
 
     def mark_candle_processed(
         self,
@@ -246,8 +281,10 @@ class PolymarketSQLitePersistence:
                     ),
                 )
                 conn.commit()
+                self._processed_candles_cache.add(key)
                 return True
             except sqlite3.IntegrityError:
+                self._processed_candles_cache.add(key)
                 return False
 
     def record_decision(self, payload: Dict[str, Any]) -> int:
@@ -304,11 +341,11 @@ class PolymarketSQLitePersistence:
                 """
                 INSERT INTO paper_orders (
                     decision_id, mode, symbol, candle_timestamp, candle_iso,
-                    side, status, requested_usdc, executed_usdc, exec_price_prob,
+                    side, outcome_side, status, requested_usdc, executed_usdc, exec_price_prob,
                     slippage_bps, shares_delta, fee_rate_pct, fee_usdc,
                     realized_pnl_usdc, cash_after_usdc, position_shares_after,
                     equity_after_usdc, reason, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     payload.get("decision_id"),
@@ -317,6 +354,7 @@ class PolymarketSQLitePersistence:
                     int(payload["candle_timestamp"]),
                     str(payload["candle_iso"]),
                     str(payload["side"]),
+                    str(payload.get("outcome_side", "UP")),
                     str(payload["status"]),
                     float(payload["requested_usdc"]),
                     float(payload["executed_usdc"]),
@@ -486,6 +524,7 @@ class PolymarketSQLitePersistence:
                     status = 'RUNNING',
                     cash_usdc = ?,
                     position_shares = 0.0,
+                    position_side = 'FLAT',
                     avg_entry_prob = 0.0,
                     last_mark_prob = 0.50,
                     realized_pnl_usdc = 0.0,
@@ -502,5 +541,9 @@ class PolymarketSQLitePersistence:
                 conn.execute("DELETE FROM agent_decisions WHERE mode = 'REPLAY'")
                 conn.execute("DELETE FROM paper_orders WHERE mode = 'REPLAY'")
                 conn.execute("DELETE FROM portfolio_snapshots WHERE mode = 'REPLAY'")
+                self._processed_candles_cache = {
+                    k for k in self._processed_candles_cache if not k.startswith("REPLAY:")
+                }
             conn.commit()
+            self._state_cache = None
         return self.get_state()
