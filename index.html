@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Laya AI v1.1.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
+  <title>Laya AI v1.3.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
   <script type="application/ld+json" id="polymarketSchemaJsonLd">
   {
     "@context": "https://schema.org",
@@ -1375,7 +1375,7 @@
       <div class="brand">
         <div class="btc-badge">&#8383;</div>
         <div>
-          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v1.1.0</span></h1>
+          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v1.3.0</span></h1>
           <p id="windowSubtitle">Sincronizado en Tiempo Real (60 FPS) &bull; Ventana 5 Minutos</p>
         </div>
       </div>
@@ -1660,7 +1660,7 @@
         <div class="reliability-list">
           <div class="reliability-bar-item">
             <div class="reliability-head">
-              <span>Punto 1 &mdash; Laya-1: Analista de Señal y Flujo (laya:latest)</span>
+              <span id="barP1Title">Punto 1 &mdash; Laya-1: Señal y Flujo (LayaRL / Scout)</span>
               <span id="barP1Value" style="color:#c084fc;font-family:'Consolas',monospace;">0.0%</span>
             </div>
             <div class="reliability-track">
@@ -1672,7 +1672,7 @@
 
           <div class="reliability-bar-item">
             <div class="reliability-head">
-              <span>Punto 2 &mdash; Laya-2: Analista CLOB L2, Riesgo y Kelly (laya:latest)</span>
+              <span id="barP2Title">Punto 2 &mdash; Laya-2: Libro CLOB L2, Riesgo y Kelly</span>
               <span id="barP2Value" style="color:#38bdf8;font-family:'Consolas',monospace;">0.0%</span>
             </div>
             <div class="reliability-track">
@@ -1684,7 +1684,7 @@
 
           <div class="reliability-bar-item">
             <div class="reliability-head">
-              <span>Cerebro Qwen &mdash; Confianza Ejecutiva Conjunta (<span id="barExecSideTag">▲ UP</span>)</span>
+              <span>Cerebro CIO &mdash; Confianza Ejecutiva Conjunta (<span id="barExecSideTag">▲ UP</span>)</span>
               <span id="barRlValue" style="color:#10b981;font-family:'Consolas',monospace;">0.0%</span>
             </div>
             <div class="reliability-track">
@@ -1698,21 +1698,21 @@
         <div class="office-conf-strip" id="officeConfStrip">
           <div class="office-conf-chip">
             <div class="office-conf-chip-head">
-              <span>🦙 Laya-1 (Señal)</span>
+              <span>⚡ Laya-1 (Señal)</span>
               <strong id="officeLaya1Conf" style="color:#c084fc;font-family:'Consolas',monospace;">--%</strong>
             </div>
             <div class="office-conf-chip-note" id="officeLaya1Note">Analizando flujo 5m...</div>
           </div>
           <div class="office-conf-chip">
             <div class="office-conf-chip-head">
-              <span>🦙 Laya-2 (Libro/Riesgo)</span>
+              <span>⚡ Laya-2 (Libro L2)</span>
               <strong id="officeLaya2Conf" style="color:#38bdf8;font-family:'Consolas',monospace;">--%</strong>
             </div>
             <div class="office-conf-chip-note" id="officeLaya2Note">Evaluando spread y Kelly...</div>
           </div>
           <div class="office-conf-chip">
             <div class="office-conf-chip-head">
-              <span>🧠 Qwen (Cerebro CIO)</span>
+              <span>🧠 Cerebro CIO (JSON Schema)</span>
               <strong id="officeQwenConf" style="color:#34d399;font-family:'Consolas',monospace;">--%</strong>
             </div>
             <div class="office-conf-chip-note" id="officeQwenNote">Sintetizando comité...</div>
@@ -2273,7 +2273,10 @@
     }
 
     // 0. Sincronizar el contrato exacto btc-updown-5m-{window_ts} en Polymarket usando el reloj UTC Atómico
+    let polySyncInFlight = false;
     async function syncPolymarket5mContract() {
+      if (polySyncInFlight || document.hidden) return;
+      polySyncInFlight = true;
       try {
         const qSlug = encodeURIComponent(customPolySlug || '');
         const res = await fetch(`/api/poly_5m_sync?offset=${windowOffsetSec}&slug=${qSlug}`);
@@ -2303,7 +2306,10 @@
           activeDownTokenId = sync.down_token_id || '';
           subscribePolyClobTokens();
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        polySyncInFlight = false;
+      }
     }
 
     // 1. Inicializar los últimos 60 segundos reales y el precio exacto de apertura de la vela de 5m (con UTC Atómico)
@@ -3194,8 +3200,8 @@
       requestAnimationFrame(updateCountdownClock);
     }
     requestAnimationFrame(updateCountdownClock);
-    setInterval(syncPolymarket5mContract, 1200);
-    setInterval(syncAtomicClockClient, 10000);
+    setInterval(syncPolymarket5mContract, 2000);
+    setInterval(syncAtomicClockClient, 15000);
 
     // 5. Ejecución y Liquidación de Apuestas con Contabilidad Real del Libro de Órdenes (CLOB)
     function openVirtualBet(stakeMode) {
@@ -4247,25 +4253,28 @@
         const l1c = od.laya_1 && od.laya_1.confidence_pct !== undefined ? Number(od.laya_1.confidence_pct) : point1ModelConfPct;
         const l2c = od.laya_2 && od.laya_2.confidence_pct !== undefined ? Number(od.laya_2.confidence_pct) : point2RiskConfPct;
         const qwc = od.qwen_brain && od.qwen_brain.confidence_pct !== undefined ? Number(od.qwen_brain.confidence_pct) : Math.min(point1ModelConfPct, point2RiskConfPct);
+        const l1Tag = (od.laya_1 && od.laya_1.mode === 'llm_scouts') ? (od.laya_1.model || 'qwen3:1.7b') : 'Determ. <2ms';
+        const l2Tag = (od.laya_2 && od.laya_2.mode === 'llm_scouts') ? (od.laya_2.model || 'qwen3:1.7b') : 'L2 <2ms';
+        const cioTag = (od.qwen_brain && od.qwen_brain.model) ? od.qwen_brain.model : 'llama3.2:3b';
         const cy = h * 0.40;
         return [
           {
             title: '1. Laya-1 (Señal)',
-            sub: `laya:latest • Conf: ${l1c.toFixed(1)}%`,
+            sub: `${l1Tag} • Conf: ${l1c.toFixed(1)}%`,
             x: w * 0.14,
             y: cy,
             color: '#c084fc'
           },
           {
             title: '2. Laya-2 (Riesgo L2)',
-            sub: `laya:latest • Conf: ${l2c.toFixed(1)}%`,
+            sub: `${l2Tag} • Conf: ${l2c.toFixed(1)}%`,
             x: w * 0.38,
             y: cy,
             color: '#38bdf8'
           },
           {
-            title: '3. Qwen (Cerebro)',
-            sub: `CIO 3B • ${layaTrend} (${qwc.toFixed(1)}%)`,
+            title: '3. Cerebro CIO',
+            sub: `${cioTag} • ${layaTrend} (${qwc.toFixed(1)}%)`,
             x: w * 0.62,
             y: cy,
             color: isLastMinuteLocked ? '#ef4444' : '#f59e0b'
@@ -4402,7 +4411,9 @@
     initInitialPriceHistory();
     startLiveWebSockets();
     syncAgentsBackground('/api/compare');
-    setInterval(() => syncAgentsBackground('/api/compare'), 3500);
+    setInterval(() => {
+      if (!document.hidden) syncAgentsBackground('/api/compare');
+    }, 5500);
 
     // ============================================================================
     // PANEL LIMPIO: AGENTE IA LOCAL (OLLAMA + PORTAFOLIO PAPER $50,000 USDC)
@@ -4415,6 +4426,7 @@
       let noticeText = '';
       let prevPaperShares = null;
       let prevPaperNetPnl = 0.0;
+      let agentStatusInFlight = false;
 
       function escHtml(s) {
         return String(s == null ? '' : s)
@@ -4454,7 +4466,9 @@
         if (elqn && desk.qwen_brain && desk.qwen_brain.justification) elqn.textContent = `[${desk.qwen_brain.action || 'HOLD'}] ${desk.qwen_brain.justification}`;
       }
 
-      async function fetchAgentStatus() {
+      async function fetchAgentStatus(force = false) {
+        if (agentStatusInFlight || (!force && document.hidden)) return;
+        agentStatusInFlight = true;
         try {
           const res = await fetch('/api/final_agent/status', { credentials: 'same-origin' });
           if (!res.ok) return;
@@ -4475,6 +4489,8 @@
           renderPanel();
         } catch (err) {
           console.error('Error sincronizando Agente Polymarket:', err);
+        } finally {
+          agentStatusInFlight = false;
         }
       }
 
@@ -4533,6 +4549,44 @@
         }
       };
 
+      window.triggerOfficeScoutModeChange = async function(scoutMode) {
+        try {
+          const res = await fetch('/api/final_agent/model', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ office_scout_mode: scoutMode })
+          });
+          const d = await res.json();
+          noticeText = d.ok
+            ? ('⚡ ' + (d.message || ('Modo de Oficina Quant cambiado a ' + scoutMode)))
+            : ('⚠️ ' + (d.message || 'No se pudo cambiar el modo de Scouts.'));
+          await fetchAgentStatus();
+        } catch (e) {
+          noticeText = 'Error cambiando modo de Oficina Quant: ' + e;
+          renderPanel();
+        }
+      };
+
+      window.triggerProviderModeSwitch = async function(providerMode) {
+        try {
+          const res = await fetch('/api/final_agent/model', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ provider_mode: providerMode })
+          });
+          const d = await res.json();
+          noticeText = d.ok
+            ? ((providerMode === 'api' ? '☁️ ' : '💻 ') + (d.message || ('Modo cambiado a ' + providerMode)))
+            : ('⚠️ ' + (d.message || 'No se pudo cambiar entre Local y API.'));
+          await fetchAgentStatus();
+        } catch (e) {
+          noticeText = 'Error cambiando switch Local/API: ' + e;
+          renderPanel();
+        }
+      };
+
       window.dismissAgentNotice = function() {
         noticeText = '';
         renderPanel();
@@ -4558,12 +4612,24 @@
 
         const actionColor = prop.action === 'BUY' ? '#10b981' : (prop.action === 'SELL' ? '#ef4444' : '#38bdf8');
         const hasPosition = Number(st.position_shares || 0) > 0;
-        const availableModels = Array.isArray(lCfg.available_models) && lCfg.available_models.length
-          ? lCfg.available_models
-          : (lCfg.model_name ? [lCfg.model_name] : []);
-        const activeModel = lCfg.model_name || llm.model || 'qwen2.5-3b-quant:latest';
-        const scoutModel = lCfg.scout_model || 'laya:latest';
+        const supportedModels = Array.isArray(lCfg.supported_models) && lCfg.supported_models.length
+          ? lCfg.supported_models
+          : (Array.isArray(lCfg.available_models) && lCfg.available_models.length
+            ? lCfg.available_models
+            : [lCfg.model_name || 'qwen3:4b']);
+        const availableSet = new Set(Array.isArray(lCfg.available_models) ? lCfg.available_models : []);
+        const providerMode = (lCfg.provider_mode || llm.provider_mode || 'local').toLowerCase();
+        const isApiMode = providerMode === 'api';
+        const apiModel = lCfg.api_model || 'qwen3:14b';
+        const apiConfigured = !!lCfg.api_configured;
+        const activeModel = lCfg.model_name || 'qwen3:4b';
+        const activeCioDisplay = isApiMode ? apiModel : (llm.model || activeModel);
+        const execModel = lCfg.executable_model || llm.executable_model || activeCioDisplay;
+        const officeScoutMode = lCfg.office_scout_mode || llm.office_scout_mode || 'deterministic_fast';
+        const isDetFast = officeScoutMode === 'deterministic_fast';
+        const scoutModel = lCfg.scout_model || (isDetFast ? 'LayaRL-Deterministic (<2ms)' : (lCfg.scout_llm_model || 'qwen3:1.7b'));
         const isNative = !lCfg.using_embedded_fallback;
+        const totalLatMs = Number(llm.latency_ms || 0);
 
         const desk = llm.office_desk || {};
         const dL1 = desk.laya_1 || {};
@@ -4572,26 +4638,54 @@
         const l1Conf = Number(dL1.confidence_pct !== undefined ? dL1.confidence_pct : (fc.point1_model_confidence_pct || 0));
         const l2Conf = Number(dL2.confidence_pct !== undefined ? dL2.confidence_pct : (fc.point2_risk_confidence_pct || 0));
         const qwConf = Number(dQw.confidence_pct !== undefined ? dQw.confidence_pct : Math.min(l1Conf, l2Conf));
+        const fmtLat = (ms) => {
+          const val = Number(ms || 0);
+          return val < 10 ? val.toFixed(2) + ' ms' : val.toFixed(0) + ' ms';
+        };
 
         return `
           <section class="agent-panel">
             <div class="agent-top-bar">
               <div class="agent-title-wrap">
-                <h2>🏢 Oficina Quant IA Local (2 Layas + Cerebro Qwen)</h2>
+                <h2>🏢 Oficina Quant IA Local (Scouts L2 + Cerebro CIO)</h2>
                 <span class="status-dot-pill" style="${statusBg}">
                   ESTADO: ${st.status || 'RUNNING'}
                 </span>
-                <span class="conf-pill" style="${isNative ? 'border-color:rgba(16,185,129,0.5);color:#34d399;background:rgba(16,185,129,0.12);' : 'border-color:rgba(168,85,247,0.45);color:#c084fc;'}">
+                <span class="conf-pill" style="${isApiMode ? 'border-color:rgba(245,158,11,0.5);color:#fbbf24;background:rgba(245,158,11,0.12);' : (isNative ? 'border-color:rgba(16,185,129,0.5);color:#34d399;background:rgba(16,185,129,0.12);' : 'border-color:rgba(168,85,247,0.45);color:#c084fc;')}">
                   ${lCfg.engine_mode || llm.engine_mode || 'Ollama Daemon Nativo'}
                 </span>
-                <span class="conf-pill" style="border-color:rgba(168,85,247,0.45);color:#e9d5ff;">
-                  🦙 2&times; Scouts: ${escHtml(scoutModel)}
-                </span>
-                ${availableModels.length ? `
+                <div role="group" aria-label="Switch Modelo Local o API" style="display:inline-flex;align-items:center;background:rgba(15,23,42,0.9);border:1px solid rgba(148,163,184,0.35);border-radius:999px;padding:2px;gap:2px;">
+                  <button
+                    id="btnSwitchLocalModel"
+                    type="button"
+                    onclick="window.triggerProviderModeSwitch('local')"
+                    style="border:none;border-radius:999px;padding:3px 10px;font-size:0.73rem;font-weight:700;cursor:pointer;${!isApiMode ? 'background:rgba(16,185,129,0.22);color:#34d399;box-shadow:inset 0 0 0 1px rgba(16,185,129,0.5);' : 'background:transparent;color:#94a3b8;'}">
+                    💻 Local (${escHtml(activeModel)})
+                  </button>
+                  <button
+                    id="btnSwitchApiModel"
+                    type="button"
+                    onclick="window.triggerProviderModeSwitch('api')"
+                    style="border:none;border-radius:999px;padding:3px 10px;font-size:0.73rem;font-weight:700;cursor:pointer;${isApiMode ? 'background:rgba(245,158,11,0.22);color:#fbbf24;box-shadow:inset 0 0 0 1px rgba(245,158,11,0.55);' : 'background:transparent;color:#94a3b8;'}">
+                    ☁️ API (${escHtml(apiModel)})
+                  </button>
+                </div>
+                <select aria-label="Modo de Scouts Oficina Quant" onchange="window.triggerOfficeScoutModeChange(this.value)" style="background:rgba(15,23,42,0.85);color:#e9d5ff;border:1px solid rgba(168,85,247,0.45);border-radius:999px;padding:3px 10px;font-size:0.74rem;font-weight:700;cursor:pointer;">
+                  <option value="deterministic_fast" ${isDetFast ? 'selected' : ''}>⚡ Scouts: deterministic_fast (&lt;2ms)</option>
+                  <option value="llm_scouts" ${!isDetFast ? 'selected' : ''}>🦙 Scouts: llm_scouts (${escHtml(lCfg.scout_llm_model || 'qwen3:1.7b')})</option>
+                </select>
+                ${!isApiMode && supportedModels.length ? `
                   <select aria-label="Modelo Cerebro CIO Ollama local" onchange="window.triggerOllamaModelChange(this.value)" style="background:rgba(15,23,42,0.85);color:#e2e8f0;border:1px solid rgba(56,189,248,0.4);border-radius:999px;padding:3px 10px;font-size:0.74rem;font-weight:700;cursor:pointer;">
-                    ${availableModels.map(m => `<option value="${escHtml(m)}" ${m === activeModel ? 'selected' : ''}>🧠 CIO: ${escHtml(m)}</option>`).join('')}
+                    ${supportedModels.map(m => `<option value="${escHtml(m)}" ${m === activeModel ? 'selected' : ''}>🧠 CIO Local: ${escHtml(m)}${availableSet.size && !availableSet.has(m) ? ' (pull req.)' : ''}</option>`).join('')}
                   </select>
-                ` : ''}
+                ` : `
+                  <span class="conf-pill" style="border-color:${apiConfigured ? 'rgba(16,185,129,0.5)' : 'rgba(239,68,68,0.5)'};color:${apiConfigured ? '#34d399' : '#fca5a5'};">
+                    ☁️ CIO API: ${escHtml(apiModel)} ${apiConfigured ? '• Lista' : '• Configurar .env'}
+                  </span>
+                `}
+                <span class="conf-pill" style="border-color:rgba(245,158,11,0.45);color:#fbbf24;">
+                  ⏱ ${totalLatMs.toFixed(0)} ms &bull; JSON Schema
+                </span>
                 <span class="conf-pill">Paper $50,000 USDC &bull; 0.0% Comisión</span>
               </div>
 
@@ -4627,7 +4721,7 @@
                   </div>
                 </div>
                 <div>
-                  <div class="kv-row"><span>Modelo Cerebro (CIO):</span><span>${escHtml(llm.model || lCfg.model_name || 'qwen2.5-3b-quant:latest')}</span></div>
+                  <div class="kv-row"><span>Modelo Cerebro (CIO):</span><span>${escHtml(activeCioDisplay)}${execModel !== activeCioDisplay ? ' → ' + escHtml(execModel) : ''} (${isApiMode ? 'API' : 'Local'})</span></div>
                   <div class="kv-row"><span>Latencia Oficina Total:</span><span style="color:#fbbf24;">${Number(llm.latency_ms || 0).toFixed(1)} ms</span></div>
                   <div class="kv-row"><span>Última Vela Cerrada:</span><span>${escHtml(cyc.candle_iso || st.last_candle_iso || '--')} (${Number(cyc.data_age_sec || 0).toFixed(0)}s)</span></div>
                 </div>
@@ -4666,7 +4760,7 @@
                     <span style="color:#10b981;font-size:0.84rem;">$${Number(st.total_equity_usdc || 50000).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
                   </h3>
                   <div class="kv-row" style="margin-top:6px;"><span>Efectivo Disponible:</span><span>$${Number(st.cash_usdc || 50000).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span></div>
-                  <div class="kv-row"><span>Posición Abierta:</span><span style="color:#fbbf24;">${Number(st.position_shares || 0).toFixed(2)} sh ($${Number(st.position_value_usdc || 0).toFixed(2)})</span></div>
+                  <div class="kv-row"><span>Posición Abierta:</span><span style="color:#fbbf24;">${Number(st.position_shares || 0).toFixed(2)} sh ${hasPosition && st.position_side && st.position_side !== 'FLAT' ? '<strong style="color:' + (st.position_side === 'DOWN' ? '#fca5a5' : '#34d399') + ';">[' + escHtml(st.position_side) + ']</strong> ' : ''}($${Number(st.position_value_usdc || 0).toFixed(2)})</span></div>
                   <div class="kv-row">
                     <span>Rendimiento / Drawdown:</span>
                     <span style="color:${(st.net_pnl_usdc || 0) >= 0 ? '#10b981' : '#ef4444'};">
@@ -4701,7 +4795,7 @@
                 <div class="office-card">
                   <div class="office-card-head">
                     <div>
-                      <div class="office-role-title">🦙 Laya-1 &bull; Señal y Flujo</div>
+                      <div class="office-role-title">${isDetFast ? '⚡' : '🦙'} Laya-1 &bull; Señal y Flujo</div>
                       <div class="office-model-tag">${escHtml(dL1.model || scoutModel)}</div>
                     </div>
                     <span class="office-conf-badge" style="color:${l1Conf > 85 ? '#34d399' : '#e9d5ff'};border-color:${l1Conf > 85 ? 'rgba(16,185,129,0.5)' : 'rgba(168,85,247,0.45)'};">
@@ -4717,7 +4811,7 @@
                   </div>
                   <div class="kv-row">
                     <span>Latencia Laya-1:</span>
-                    <span style="color:#fbbf24;">${Number(dL1.latency_ms || 0).toFixed(0)} ms</span>
+                    <span style="color:#fbbf24;">${fmtLat(dL1.latency_ms)}</span>
                   </div>
                   <div class="office-note-box" style="border-left-color:#a855f7;">
                     ${escHtml(dL1.note || 'Analizando momentum de vela 5m e indicadores de flujo...')}
@@ -4727,7 +4821,7 @@
                 <div class="office-card">
                   <div class="office-card-head">
                     <div>
-                      <div class="office-role-title">🦙 Laya-2 &bull; Libro L2 y Riesgo</div>
+                      <div class="office-role-title">${isDetFast ? '⚡' : '🦙'} Laya-2 &bull; Libro L2 y Riesgo</div>
                       <div class="office-model-tag">${escHtml(dL2.model || scoutModel)}</div>
                     </div>
                     <span class="office-conf-badge" style="color:${l2Conf > 85 ? '#34d399' : '#bae6fd'};border-color:${l2Conf > 85 ? 'rgba(16,185,129,0.5)' : 'rgba(56,189,248,0.45)'};">
@@ -4743,7 +4837,7 @@
                   </div>
                   <div class="kv-row">
                     <span>Latencia Laya-2:</span>
-                    <span style="color:#fbbf24;">${Number(dL2.latency_ms || 0).toFixed(0)} ms</span>
+                    <span style="color:#fbbf24;">${fmtLat(dL2.latency_ms)}</span>
                   </div>
                   <div class="office-note-box" style="border-left-color:#38bdf8;">
                     ${escHtml(dL2.note || 'Auditando spread real, profundidad L2 y tamaño Kelly...')}
@@ -4753,8 +4847,8 @@
                 <div class="office-card">
                   <div class="office-card-head">
                     <div>
-                      <div class="office-role-title">🧠 Qwen &bull; Cerebro CIO</div>
-                      <div class="office-model-tag">${escHtml(dQw.model || activeModel)}</div>
+                      <div class="office-role-title">🧠 Cerebro CIO</div>
+                      <div class="office-model-tag">${escHtml(dQw.model || activeCioDisplay)}</div>
                     </div>
                     <span class="office-conf-badge" style="color:${qwConf > 85 ? '#34d399' : '#fde68a'};border-color:${qwConf > 85 ? 'rgba(16,185,129,0.5)' : 'rgba(245,158,11,0.45)'};">
                       Conf: ${qwConf.toFixed(1)}%
@@ -4769,7 +4863,7 @@
                   </div>
                   <div class="kv-row">
                     <span>Latencia Cerebro CIO:</span>
-                    <span style="color:#fbbf24;">${Number(dQw.latency_ms || llm.latency_ms || 0).toFixed(0)} ms</span>
+                    <span style="color:#fbbf24;">${fmtLat(dQw.latency_ms || llm.latency_ms)}</span>
                   </div>
                   <div class="office-note-box" style="border-left-color:#10b981;">
                     ${escHtml(dQw.justification || prop.justification || 'Sintetizando dictámenes de Laya-1 y Laya-2...')}
@@ -4828,8 +4922,8 @@
         }
       }
 
-      fetchAgentStatus();
-      setInterval(fetchAgentStatus, 4000);
+      fetchAgentStatus(true);
+      setInterval(() => fetchAgentStatus(false), 5000);
     })();
   </script>
 </body>

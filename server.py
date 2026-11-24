@@ -10,6 +10,8 @@ import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
+import requests
+from requests.adapters import HTTPAdapter
 from rl_agent import LayaRLAgent
 from agents_orchestrator import LayaMultiAgentOrchestrator
 from paper_trading_sim import LivePaperBetEngine, run_paper_trading_simulation
@@ -45,7 +47,10 @@ if os.path.exists(_SCALER_PATH):
         _SCALER_MEAN = None
         _SCALER_STD = None
 CACHED_MARKETS = []
-FAST_CACHE = {"ts": 0.0, "token_id": "", "klines": None, "poly_hist": None, "book": None}
+FAST_CACHE = {"ts": 0.0, "book_ts": 0.0, "token_id": "", "klines": None, "poly_hist": None, "book": None}
+_COMPARE_CACHE_LOCK = threading.Lock()
+_COMPARE_CACHE = {"ts": 0.0, "key": "", "data": None}
+_COMPARE_CACHE_TTL_SEC = 5.0
 ATOMIC_CLOCK_OFFSET_SEC = 0.0
 LAST_ATOMIC_SYNC_TS = 0.0
 POLY_5M_SYNC_CACHE = {
@@ -65,15 +70,35 @@ POLY_5M_SYNC_CACHE = {
     "last_minute_locked": False,
 }
 
+_SERVER_HTTP_SESSION_LOCK = threading.Lock()
+_SERVER_HTTP_SESSION = None
+
+
+def _get_server_http_session() -> requests.Session:
+    """Sesión HTTP persistente (`keep-alive`) compartida para Binance y Polymarket CLOB/Gamma."""
+    global _SERVER_HTTP_SESSION
+    with _SERVER_HTTP_SESSION_LOCK:
+        if _SERVER_HTTP_SESSION is None:
+            sess = requests.Session()
+            adapter = HTTPAdapter(pool_connections=10, pool_maxsize=20, max_retries=0)
+            sess.mount("http://", adapter)
+            sess.mount("https://", adapter)
+            sess.headers.update(
+                {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Laya-Polymarket-Public/5.0",
+                    "Accept": "application/json",
+                    "Connection": "keep-alive",
+                }
+            )
+            _SERVER_HTTP_SESSION = sess
+        return _SERVER_HTTP_SESSION
+
 
 def http_get_json(url: str, timeout: int = 6):
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Laya-Polymarket-Public/5.0",
-        "Accept": "application/json",
-    }
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    sess = _get_server_http_session()
+    resp = sess.get(url, timeout=timeout)
+    resp.raise_for_status()
+    return resp.json()
 
 
 def sync_atomic_clock():
@@ -385,6 +410,34 @@ def fetch_polymarket_book(token_id: str):
         return fb
 
 
+def get_live_clob_book_metrics(poly_prob: float = 0.50) -> dict:
+    """Obtiene métricas reales L2 (`spread`, `imbalance`, `depth_usd`) reutilizando caché de 4s con fallback seguro."""
+    now_ts = time.time()
+    cached_book = FAST_CACHE.get("book")
+    last_book_ts = float(FAST_CACHE.get("book_ts") or 0.0)
+    if isinstance(cached_book, dict) and cached_book and (now_ts - last_book_ts) < 4.0:
+        return cached_book
+
+    token_id = (
+        str(POLY_5M_SYNC_CACHE.get("up_token_id") or "").strip()
+        or str(FAST_CACHE.get("token_id") or "").strip()
+        or (str(CACHED_MARKETS[0].get("token_id") or "").strip() if CACHED_MARKETS else "")
+    )
+    if token_id:
+        try:
+            book = fetch_polymarket_book(token_id)
+            if isinstance(book, dict) and book:
+                FAST_CACHE["book"] = book
+                FAST_CACHE["book_ts"] = now_ts
+                return book
+        except Exception:
+            pass
+
+    if isinstance(cached_book, dict) and cached_book:
+        return cached_book
+    return _default_fallback_book(float(np.clip(poly_prob, 0.05, 0.95)), 0.015)
+
+
 def fetch_btc_5m_klines(limit: int = 96):
     url = f"https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=5m&limit={limit}"
     try:
@@ -534,10 +587,10 @@ def train_and_evaluate_laya(
     next_vol[-1] = parkinson_vol[-1]
     y_true_high_vol = (next_vol >= vol_62th_series).astype(np.float64)
 
-    # Control de sobre-entrenamiento RL: solo entrenar completo cuando cierra una nueva vela o hay /api/rl_boost
+    # Control de sobre-entrenamiento RL: en la misma vela cerrada corre inferencia pura (0 épocas)
     latest_candle_ts = int(open_times[-1])
     if rl_epochs <= 12 and latest_candle_ts == _LAST_RL_TRAINED_CANDLE_TS:
-        effective_rl_epochs = 1
+        effective_rl_epochs = 0
     else:
         effective_rl_epochs = rl_epochs
         _LAST_RL_TRAINED_CANDLE_TS = latest_candle_ts
@@ -808,6 +861,9 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
         poly_prob = float(np.clip(up_cents / 100.0, 0.05, 0.95))
         return klines, poly_prob
 
+    def _get_current_book_metrics(self, poly_prob: float = 0.50):
+        return get_live_clob_book_metrics(poly_prob=poly_prob)
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -834,7 +890,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                     "openapi": "3.1.0",
                     "info": {
                         "title": "Laya Polymarket AI Financial Agent API",
-                        "version": "1.1.0",
+                        "version": "1.3.0",
                         "description": "API del Agente de IA Financiero para Polymarket BTC 5m (Ollama Local con Gateway Privado, Motor de Riesgo Determinista, Simulador Paper $50,000 USDC y Persistencia SQLite).",
                     },
                     "security_architecture": {
@@ -846,6 +902,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                     },
                     "endpoints": {
                         "GET /api/final_agent/status": "Estado en vivo del agente, último ciclo de decisión, posición, patrimonio ($50,000 USDC) y decisiones recientes LIVE.",
+                        "GET /api/final_agent/tick_state": "Endpoint ligero (<1ms) con estado en caché RAM, reloj 5m sincronizado y telemetría CIO.",
                         "POST /api/final_agent/control": "Protegido (X-API-Key / HttpOnly): Iniciar (START), Pausar (PAUSE), Detener (STOP) o Reiniciar.",
                         "POST /api/final_agent/cycle": "Protegido: Ejecuta un ciclo de decisión sobre la última vela cerrada de 5m en Polymarket.",
                         "POST /api/final_agent/llm_gateway": "Gateway privado de Ollama local: exige X-API-Key válida y rechaza claves ausentes o incorrectas con HTTP 401.",
@@ -859,8 +916,37 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
 
         if path == "/api/final_agent/status":
             klines, poly_prob = self._get_current_klines_and_poly_prob()
-            payload = FINAL_AGENT.get_full_dashboard_payload(raw_klines=klines, poly_clob_prob=poly_prob)
+            book_metrics = self._get_current_book_metrics(poly_prob=poly_prob)
+            payload = FINAL_AGENT.get_full_dashboard_payload(
+                raw_klines=klines,
+                poly_clob_prob=poly_prob,
+                book_metrics=book_metrics,
+            )
             self._send_json(payload, set_session_cookie=True)
+            return
+
+        if path == "/api/final_agent/tick_state":
+            atomic_ms = int(atomic_now() * 1000)
+            rem_win_sec = max(0, ((int(atomic_ms // 1000) // 300 + 1) * 300) - int(atomic_ms // 1000))
+            POLY_5M_SYNC_CACHE["atomic_server_ms"] = atomic_ms
+            POLY_5M_SYNC_CACHE["remaining_window_sec"] = rem_win_sec
+            POLY_5M_SYNC_CACHE["last_minute_locked"] = bool(rem_win_sec < 60)
+            self._send_json(
+                {
+                    "ok": True,
+                    "agent_state": FINAL_AGENT.db.get_state(),
+                    "window_timing": FINAL_AGENT.get_window_timing(),
+                    "poly_5m_sync": POLY_5M_SYNC_CACHE,
+                    "latest_cycle": FINAL_AGENT.last_cycle_report,
+                    "llm_config": {
+                        "provider_mode": FINAL_AGENT.gateway.provider_mode,
+                        "model_name": FINAL_AGENT.gateway.model_name,
+                        "api_model": FINAL_AGENT.gateway.api_model,
+                        "office_scout_mode": FINAL_AGENT.gateway.office_scout_mode,
+                    },
+                },
+                set_session_cookie=True,
+            )
             return
 
         if path == "/api/poly_5m_sync":
@@ -890,6 +976,21 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
             token_id = query.get("token_id", [""])[0]
             raw_th = query.get("threshold", [None])[0]
             threshold = float(raw_th) if raw_th is not None and raw_th != "auto" else None
+
+            if path == "/api/compare":
+                cache_key = f"{token_id}:{threshold}"
+                now_c = time.time()
+                with _COMPARE_CACHE_LOCK:
+                    if (
+                        _COMPARE_CACHE["data"] is not None
+                        and _COMPARE_CACHE["key"] == cache_key
+                        and (now_c - _COMPARE_CACHE["ts"]) < _COMPARE_CACHE_TTL_SEC
+                    ):
+                        cached_res = dict(_COMPARE_CACHE["data"])
+                        cached_res["poly_5m_sync"] = POLY_5M_SYNC_CACHE
+                        self._send_json(cached_res)
+                        return
+
             rl_epochs = 35 if path == "/api/rl_boost" else 10
             force_open_bet = path == "/api/bet_now"
             force_settle_bet = path == "/api/settle_now"
@@ -941,6 +1042,12 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
             )
             result["token_id"] = token_id
             result["poly_5m_sync"] = POLY_5M_SYNC_CACHE
+            if path == "/api/compare":
+                cache_key = f"{query.get('token_id', [''])[0]}:{threshold}"
+                with _COMPARE_CACHE_LOCK:
+                    _COMPARE_CACHE["ts"] = time.time()
+                    _COMPARE_CACHE["key"] = cache_key
+                    _COMPARE_CACHE["data"] = result
             self._send_json(result)
             return
 
@@ -999,12 +1106,16 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error_code": "INVALID_API_KEY", "message": auth_msg}, status=401)
                 return
             klines, poly_prob = self._get_current_klines_and_poly_prob()
+            book_metrics = self._get_current_book_metrics(poly_prob=poly_prob)
+            active_tid = str(POLY_5M_SYNC_CACHE.get("up_token_id") or FAST_CACHE.get("token_id") or "")
             mode = str(body.get("mode", "LIVE")).upper()
             res = FINAL_AGENT.run_mandatory_7step_cycle(
                 raw_klines=klines,
                 poly_clob_prob=poly_prob,
                 mode=mode,
                 market_question=POLY_5M_SYNC_CACHE.get("title") or "Polymarket BTC Up or Down 5m",
+                book_metrics=book_metrics,
+                token_id=active_tid,
             )
             self._send_json(res)
             return
@@ -1015,13 +1126,53 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error_code": "INVALID_API_KEY", "message": auth_msg}, status=401)
                 return
             requested_model = str(body.get("model", "")).strip()
-            ok_set, msg_set = FINAL_AGENT.gateway.set_model(requested_model)
+            requested_scout_mode = str(body.get("office_scout_mode", "")).strip()
+            requested_provider = str(body.get("provider_mode", "")).strip()
+            requested_api_model = str(body.get("api_model", "")).strip()
+            messages = []
+            ok_all = True
+
+            if requested_provider:
+                ok_prov, msg_prov = FINAL_AGENT.gateway.set_provider_mode(requested_provider)
+                ok_all = ok_all and ok_prov
+                messages.append(msg_prov)
+
+            if requested_api_model:
+                ok_api_m, msg_api_m = FINAL_AGENT.gateway.set_api_model(requested_api_model)
+                ok_all = ok_all and ok_api_m
+                messages.append(msg_api_m)
+
+            if requested_model:
+                ok_set, msg_set = FINAL_AGENT.gateway.set_model(requested_model)
+                ok_all = ok_all and ok_set
+                messages.append(msg_set)
+
+            if requested_scout_mode:
+                ok_mode, msg_mode = FINAL_AGENT.gateway.set_office_scout_mode(requested_scout_mode)
+                ok_all = ok_all and ok_mode
+                messages.append(msg_mode)
+
+            if not any([requested_model, requested_scout_mode, requested_provider, requested_api_model]):
+                ok_all = False
+                messages.append("Especifica 'provider_mode', 'model', 'api_model' o 'office_scout_mode'.")
+
             self._send_json({
-                "ok": ok_set,
+                "ok": ok_all,
+                "provider_mode": FINAL_AGENT.gateway.provider_mode,
+                "api_model": FINAL_AGENT.gateway.api_model,
+                "api_configured": FINAL_AGENT.gateway.is_api_configured(),
                 "model": FINAL_AGENT.gateway.model_name,
+                "executable_model": (
+                    FINAL_AGENT.gateway.api_model
+                    if FINAL_AGENT.gateway.provider_mode == "api"
+                    else FINAL_AGENT.gateway._resolve_executable_model(FINAL_AGENT.gateway.model_name)
+                ),
+                "office_scout_mode": FINAL_AGENT.gateway.office_scout_mode,
+                "scout_model": FINAL_AGENT.gateway.scout_model,
                 "available_models": FINAL_AGENT.gateway.available_models,
-                "message": msg_set,
-            }, status=200 if ok_set else 400)
+                "supported_models": FINAL_AGENT.gateway.get_supported_models(),
+                "message": " ".join(messages),
+            }, status=200 if ok_all else 400)
             return
 
         self.send_error(404, "Ruta POST no encontrada")
@@ -1041,7 +1192,15 @@ def _bootstrap_and_schedule_final_agent():
         FAST_CACHE["ts"] = time.time()
         up_cents = POLY_5M_SYNC_CACHE.get("up_cents") or 51
         poly_prob = float(np.clip(up_cents / 100.0, 0.05, 0.95))
-        FINAL_AGENT.run_mandatory_7step_cycle(raw_klines=klines, poly_clob_prob=poly_prob, mode="LIVE")
+        book_metrics = get_live_clob_book_metrics(poly_prob=poly_prob)
+        active_tid = str(POLY_5M_SYNC_CACHE.get("up_token_id") or FAST_CACHE.get("token_id") or "")
+        FINAL_AGENT.run_mandatory_7step_cycle(
+            raw_klines=klines,
+            poly_clob_prob=poly_prob,
+            mode="LIVE",
+            book_metrics=book_metrics,
+            token_id=active_tid,
+        )
     except Exception as exc:
         print(f"[Aviso] Bootstrap inicial del Agente: {exc}")
 
@@ -1053,17 +1212,22 @@ def _bootstrap_and_schedule_final_agent():
                 klines = fetch_btc_5m_klines(limit=96)
                 up_cents = POLY_5M_SYNC_CACHE.get("up_cents") or 51
                 poly_prob = float(np.clip(up_cents / 100.0, 0.05, 0.95))
+                book_metrics = get_live_clob_book_metrics(poly_prob=poly_prob)
+                active_tid = str(POLY_5M_SYNC_CACHE.get("up_token_id") or FAST_CACHE.get("token_id") or "")
                 FINAL_AGENT.run_mandatory_7step_cycle(
                     raw_klines=klines,
                     poly_clob_prob=poly_prob,
                     mode="LIVE",
                     market_question=POLY_5M_SYNC_CACHE.get("title") or "Polymarket BTC Up or Down 5m",
+                    book_metrics=book_metrics,
+                    token_id=active_tid,
                 )
         except Exception:
             pass
 
 
 if __name__ == "__main__":
+    FINAL_AGENT.gateway.warmup_model_async()
     t_sync = threading.Thread(target=_background_poly_5m_poller, daemon=True)
     t_sync.start()
     t_agent = threading.Thread(target=_bootstrap_and_schedule_final_agent, daemon=True)

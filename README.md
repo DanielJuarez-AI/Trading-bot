@@ -1,6 +1,6 @@
-# 🤖 Laya Polymarket AI Financial Agent — Proyecto Final (`v1.1.0`)
+# 🤖 Laya Polymarket AI Financial Agent — Proyecto Final (`v1.3.0`)
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-v1.1.0_Polymarket_60FPS-10b981?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-v1.3.0_Qwen3_Quant_Office-10b981?style=for-the-badge)
 ![UI](https://img.shields.io/badge/UI-React_18_%2B_TypeScript_%7C_Vue_3-38bdf8?style=for-the-badge)
 ![LLM](https://img.shields.io/badge/Ollama_Local-Gateway_Privado_Autenticado-a855f7?style=for-the-badge)
 ![Mercado](https://img.shields.io/badge/Mercado-Polymarket_CLOB_5m_(Paper_$50k_USDC)-f59e0b?style=for-the-badge)
@@ -81,7 +81,36 @@ Trading-bot/
 
 ## 🚀 Instalación y Ejecución Paso a Paso
 
-### 1. Configurar variables de entorno en el servidor
+### 1. Configurar modelos y variables de entorno de Ollama (Oficina Quant Rápida)
+Descarga el modelo CIO recomendado **`qwen3:4b`** para inferencia local con **Structured Outputs (JSON Schema)** y `"think": false`:
+```bash
+ollama pull qwen3:4b
+ollama pull llama3.2:3b   # Opcional como CIO alternativo
+ollama pull qwen3:1.7b    # Opcional si activas OFFICE_SCOUT_MODE=llm_scouts
+```
+
+Variables recomendadas para el demonio Ollama (optimiza residencia KV cache, concurrencia y Flash Attention):
+```powershell
+# PowerShell (Windows)
+$env:OLLAMA_MAX_LOADED_MODELS = "2"
+$env:OLLAMA_NUM_PARALLEL = "2"
+$env:OLLAMA_KEEP_ALIVE = "30m"
+$env:OLLAMA_FLASH_ATTENTION = "1"
+$env:OFFICE_SCOUT_MODE = "deterministic_fast"
+$env:OLLAMA_MODEL = "qwen3:4b"
+```
+
+```bash
+# Linux / macOS / .env
+OLLAMA_MAX_LOADED_MODELS=2
+OLLAMA_NUM_PARALLEL=2
+OLLAMA_KEEP_ALIVE=30m
+OLLAMA_FLASH_ATTENTION=1
+OFFICE_SCOUT_MODE=deterministic_fast
+OLLAMA_MODEL=qwen3:4b
+```
+
+Luego configura `.env` e instala dependencias Python:
 ```bash
 cp .env.example .env
 pip install -r requirements.txt
