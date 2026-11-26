@@ -622,6 +622,228 @@ class TestPolymarketFinalProjectRubric(unittest.TestCase):
         warm = gw.warmup_model_sync("qwen3:4b")
         self.assertTrue(warm["ok"], f"Warmup falló: {warm}")
 
+    def test_12_startup_rl_100_candles(self):
+        """Al iniciar el programa, LayaRLAgent se entrena automáticamente con las últimas 100 velas cerradas de 5m."""
+        import server
+
+        closed_100 = server.fetch_closed_btc_5m_candles(limit=100)
+        self.assertEqual(len(closed_100), 100)
+
+        ep_before = server.RL_AGENT.episodes_trained
+        st_before = server.RL_AGENT.total_rl_steps
+
+        out = server.run_startup_rl_100_candles(epochs=16)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["candles_used"], 100)
+        self.assertEqual(len(server.FAST_CACHE["klines"]), 100)
+        self.assertGreater(server.RL_AGENT.episodes_trained, ep_before)
+        self.assertGreaterEqual(server.RL_AGENT.total_rl_steps, st_before + 16)
+        self.assertIsNotNone(server._COMPARE_CACHE["data"])
+        self.assertEqual(len(server._COMPARE_CACHE["data"]["series"]), 100)
+
+    def test_13_loss_limits_custom_stake_pct_and_capital_reset(self):
+        """Acotaciones de Stop-Loss determinista, % de capital configurable y reiniciadores de capital."""
+        import server
+
+        orig_stake = self.engine.risk_config.get("stake_capital_pct", 5.0)
+        orig_sl = self.engine.risk_config.get("stop_loss_per_trade_pct", 12.0)
+        orig_query_fn = self.engine.gateway.query_local_ollama
+
+        try:
+            # 1. Configurar % de capital y Stop-Loss máximo respetando max_exposure_pct (20%)
+            self.engine.reset_paper_capital(clear_live_history=True)
+            ok_cfg, _, cfg_out = self.engine.set_stake_and_risk_bounds(
+                stake_capital_pct=4.0,
+                stop_loss_per_trade_pct=10.0,
+            )
+            self.assertTrue(ok_cfg)
+            self.assertEqual(cfg_out["stake_capital_pct"], 4.0)
+            self.assertEqual(cfg_out["default_order_size_usdc"], 2000.0)
+            self.assertEqual(cfg_out["stop_loss_per_trade_pct"], 10.0)
+
+            ok_clamp, _, cfg_clamped = self.engine.set_stake_and_risk_bounds(stake_capital_pct=45.0)
+            self.assertTrue(ok_clamp)
+            self.assertEqual(cfg_clamped["stake_capital_pct"], 20.0)
+            self.assertEqual(cfg_clamped["default_order_size_usdc"], 10000.0)
+
+            self.engine.set_stake_and_risk_bounds(stake_capital_pct=4.0, stop_loss_per_trade_pct=10.0)
+
+            # 2. Acotación Stop-Loss determinista en UP cuando mark_prob cae >= 10%
+            self.engine.db.update_state(
+                cash_usdc=47800.0,
+                position_shares=4000.0,
+                position_side="UP",
+                avg_entry_prob=0.55,
+                last_mark_prob=0.55,
+                status="RUNNING",
+            )
+            fc_sl_up = self.engine.compute_contract_features_and_forecast(
+                closed_klines=self.sample_klines,
+                poly_clob_prob=0.46,
+            )
+            self.assertTrue(fc_sl_up["stop_loss_triggered"])
+            self.assertLessEqual(fc_sl_up["floating_roi_pct"], -10.0)
+            self.assertEqual(fc_sl_up["model_signal"], "SELL")
+
+            # Incluso si Ollama propone HOLD, Step 5 fuerza SELL por STOP_LOSS_TRIGGERED en ciclo de 7 pasos
+            fresh_klines = [list(k) for k in self.sample_klines]
+            fresh_klines[-1][0] = int(fresh_klines[-1][0]) + 1_200_000
+            fresh_klines[-1][6] = int(fresh_klines[-1][6]) + 1_200_000
+            self.engine.gateway.query_local_ollama = lambda **kwargs: {
+                "ok": True,
+                "model": "qwen3:4b",
+                "version": "native",
+                "hardware": "CPU",
+                "latency_ms": 12.0,
+                "cloud_inference": False,
+                "proposal": {
+                    "action": "HOLD",
+                    "symbol": "POLY-BTC-5M",
+                    "candle_date": "2026-11-24T08:00:00Z",
+                    "justification": "Test HOLD sobrepuesto por Stop-Loss.",
+                },
+                "raw_json": "{}",
+                "tools_granted": [],
+                "office_desk": {},
+            }
+            cyc_sl = self.engine.run_mandatory_7step_cycle(
+                raw_klines=fresh_klines,
+                poly_clob_prob=0.46,
+                mode="LIVE",
+                now_utc_sec=(int(fresh_klines[-1][6]) // 1000) + 5.0,
+            )
+            self.assertTrue(cyc_sl["ok"])
+            self.assertTrue(cyc_sl["risk"]["stop_loss_triggered"])
+            self.assertEqual(cyc_sl["risk"]["risk_status"], "STOP_LOSS_TRIGGERED")
+            self.assertEqual(cyc_sl["risk"]["final_action"], "SELL")
+            self.assertEqual(cyc_sl["state"]["position_shares"], 0.0)
+            self.assertEqual(cyc_sl["state"]["position_side"], "FLAT")
+
+            # 3. Acotación Stop-Loss determinista también para posición DOWN (mark DOWN = 1 - poly_clob_prob)
+            self.engine.db.update_state(
+                cash_usdc=47800.0,
+                position_shares=4000.0,
+                position_side="DOWN",
+                avg_entry_prob=0.55,
+                last_mark_prob=0.55,
+                status="RUNNING",
+            )
+            fc_sl_down = self.engine.compute_contract_features_and_forecast(
+                closed_klines=self.sample_klines,
+                poly_clob_prob=0.54,  # DOWN mark = 0.46 vs 0.55 entry -> -16.36%
+            )
+            self.assertTrue(fc_sl_down["stop_loss_triggered"])
+            self.assertEqual(fc_sl_down["model_signal"], "SELL")
+
+            # 4. Reiniciadores de Capital ($50,000 Paper + $1,000 Live Simulator + caché)
+            server.ORCHESTRATOR.executor.bankroll_usd = 777.0
+            server.LIVE_BET_ENGINE.bankroll_usd = 654.0
+            server._COMPARE_CACHE["data"] = {"stale": True}
+            exec_rst = server._reset_live_simulator_accounts(1000.0)
+            self.assertEqual(exec_rst["bankroll_usd"], 1000.0)
+            self.assertEqual(server.ORCHESTRATOR.executor.bankroll_usd, 1000.0)
+            self.assertEqual(server.LIVE_BET_ENGINE.bankroll_usd, 1000.0)
+            self.assertIsNone(server._COMPARE_CACHE["data"])
+
+            paper_rst = self.engine.reset_paper_capital(clear_live_history=True)
+            self.assertEqual(paper_rst["cash_usdc"], 50000.0)
+            self.assertEqual(paper_rst["position_shares"], 0.0)
+            self.assertEqual(paper_rst["position_side"], "FLAT")
+            self.assertEqual(paper_rst["total_cycles"], 0)
+            self.assertEqual(self.engine.last_cycle_report["state"]["cash_usdc"], 50000.0)
+            self.assertEqual(self.engine.db.get_recent_decisions(mode="LIVE", limit=5), [])
+        finally:
+            self.engine.gateway.query_local_ollama = orig_query_fn
+            self.engine.set_stake_and_risk_bounds(
+                stake_capital_pct=float(orig_stake),
+                stop_loss_per_trade_pct=float(orig_sl),
+            )
+            self.engine.reset_paper_capital(clear_live_history=True)
+
+    def test_14_take_profit_declared_and_risk_endpoint(self):
+        """Take-Profit configurable por operación en backend + verificación de retención antes del objetivo."""
+        orig_stake = self.engine.risk_config.get("stake_capital_pct", 5.0)
+        orig_sl = self.engine.risk_config.get("stop_loss_per_trade_pct", 12.0)
+        orig_tp = self.engine.risk_config.get("take_profit_per_trade_pct", 12.0)
+        orig_query_fn = self.engine.gateway.query_local_ollama
+
+        try:
+            self.engine.reset_paper_capital(clear_live_history=True)
+            ok_tp, _, cfg_tp = self.engine.set_stake_and_risk_bounds(take_profit_per_trade_pct=15.0)
+            self.assertTrue(ok_tp)
+            self.assertEqual(cfg_tp["take_profit_per_trade_pct"], 15.0)
+
+            ok_tp_clamp, _, cfg_tp_clamped = self.engine.set_stake_and_risk_bounds(take_profit_per_trade_pct=250.0)
+            self.assertTrue(ok_tp_clamp)
+            self.assertEqual(cfg_tp_clamped["take_profit_per_trade_pct"], 100.0)
+
+            self.engine.set_stake_and_risk_bounds(take_profit_per_trade_pct=15.0)
+
+            # Posición UP abierta a 0.50 -> con 0.52 (+4% < 15%) NO dispara take_profit_triggered
+            self.engine.db.update_state(
+                cash_usdc=48000.0,
+                position_shares=4000.0,
+                position_side="UP",
+                avg_entry_prob=0.50,
+                last_mark_prob=0.50,
+                status="RUNNING",
+            )
+            fc_hold = self.engine.compute_contract_features_and_forecast(
+                closed_klines=self.sample_klines,
+                poly_clob_prob=0.52,
+            )
+            self.assertFalse(fc_hold["take_profit_triggered"])
+            self.assertEqual(fc_hold["take_profit_per_trade_pct"], 15.0)
+
+            # Al subir a 0.58 (+16% >= 15%), fuerza SELL con risk_status TAKE_PROFIT_TRIGGERED
+            fc_hit = self.engine.compute_contract_features_and_forecast(
+                closed_klines=self.sample_klines,
+                poly_clob_prob=0.58,
+            )
+            self.assertTrue(fc_hit["take_profit_triggered"])
+            self.assertEqual(fc_hit["model_signal"], "SELL")
+
+            fresh_klines = [list(k) for k in self.sample_klines]
+            fresh_klines[-1][0] = int(fresh_klines[-1][0]) + 1_500_000
+            fresh_klines[-1][6] = int(fresh_klines[-1][6]) + 1_500_000
+            self.engine.gateway.query_local_ollama = lambda **kwargs: {
+                "ok": True,
+                "model": "qwen3:4b",
+                "version": "native",
+                "hardware": "CPU",
+                "latency_ms": 10.0,
+                "cloud_inference": False,
+                "proposal": {
+                    "action": "HOLD",
+                    "symbol": "POLY-BTC-5M",
+                    "candle_date": "2026-11-25T18:00:00Z",
+                    "justification": "Test HOLD sobrepuesto por Take-Profit.",
+                },
+                "raw_json": "{}",
+                "tools_granted": [],
+                "office_desk": {},
+            }
+            cyc_tp = self.engine.run_mandatory_7step_cycle(
+                raw_klines=fresh_klines,
+                poly_clob_prob=0.58,
+                mode="LIVE",
+                now_utc_sec=(int(fresh_klines[-1][6]) // 1000) + 5.0,
+            )
+            self.assertTrue(cyc_tp["ok"])
+            self.assertTrue(cyc_tp["risk"]["take_profit_triggered"])
+            self.assertEqual(cyc_tp["risk"]["risk_status"], "TAKE_PROFIT_TRIGGERED")
+            self.assertEqual(cyc_tp["risk"]["final_action"], "SELL")
+            self.assertEqual(cyc_tp["state"]["position_shares"], 0.0)
+            self.assertEqual(cyc_tp["state"]["position_side"], "FLAT")
+        finally:
+            self.engine.gateway.query_local_ollama = orig_query_fn
+            self.engine.set_stake_and_risk_bounds(
+                stake_capital_pct=float(orig_stake),
+                stop_loss_per_trade_pct=float(orig_sl),
+                take_profit_per_trade_pct=float(orig_tp),
+            )
+            self.engine.reset_paper_capital(clear_live_history=True)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
