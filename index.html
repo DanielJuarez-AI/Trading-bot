@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Laya AI v1.3.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
+  <title>Laya AI v1.6.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
   <script type="application/ld+json" id="polymarketSchemaJsonLd">
   {
     "@context": "https://schema.org",
@@ -1375,7 +1375,7 @@
       <div class="brand">
         <div class="btc-badge">&#8383;</div>
         <div>
-          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v1.3.0</span></h1>
+          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v1.6.0</span></h1>
           <p id="windowSubtitle">Sincronizado en Tiempo Real (60 FPS) &bull; Ventana 5 Minutos</p>
         </div>
       </div>
@@ -1572,8 +1572,72 @@
               <div class="tap-win">win <strong id="win100">$185.18</strong></div>
             </div>
             <div class="tap-card" data-stake="kelly" style="border-color:rgba(168,85,247,0.5);">
-              <div class="tap-amount" style="color:var(--laya-purple);" id="kellyTapAmt">Kelly</div>
+              <div class="tap-amount" style="color:var(--laya-purple);" id="kellyTapAmt">5.0% Cap</div>
               <div class="tap-win">Auto <strong>Laya</strong></div>
+            </div>
+          </div>
+
+          <!-- RECUADRO: PORCENTAJE DE CAPITAL, TAKE-PROFIT Y STOP-LOSS -->
+          <div style="margin-top:8px;background:rgba(15,23,42,0.82);border:1px solid rgba(56,189,248,0.34);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span style="font-size:0.73rem;font-weight:800;color:#e2e8f0;">⚙️ % Capital, Take-Profit &amp; Stop-Loss</span>
+              <label style="font-size:0.68rem;color:#c084fc;font-weight:700;display:flex;align-items:center;gap:4px;cursor:pointer;" title="Cuando está activo, la entrada automática y el botón principal usan este porcentaje del capital">
+                <input type="checkbox" id="useCustomStakePctCheck" checked /> Aplicar %
+              </label>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+              <div style="display:flex;flex-direction:column;gap:2px;">
+                <label for="customStakePctInput" style="font-size:0.64rem;color:#94a3b8;font-weight:700;">% Capital (0.5–20%)</label>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input
+                    id="customStakePctInput"
+                    type="number"
+                    min="0.5"
+                    max="20"
+                    step="0.5"
+                    value="5.0"
+                    aria-label="Porcentaje del capital a apostar"
+                    style="width:100%;background:#0f172a;color:#38bdf8;border:1px solid rgba(56,189,248,0.45);border-radius:7px;padding:4px 6px;font-weight:800;font-size:0.78rem;font-family:'Consolas',monospace;"
+                  />
+                  <span style="font-size:0.71rem;color:#94a3b8;font-weight:700;">%</span>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:2px;">
+                <label for="customTakeProfitPctInput" style="font-size:0.64rem;color:#94a3b8;font-weight:700;">Take-Profit (+%)</label>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input
+                    id="customTakeProfitPctInput"
+                    type="number"
+                    min="1"
+                    max="100"
+                    step="0.5"
+                    value="12.0"
+                    aria-label="Take-Profit objetivo por operación en porcentaje"
+                    style="width:100%;background:#0f172a;color:#34d399;border:1px solid rgba(16,185,129,0.45);border-radius:7px;padding:4px 6px;font-weight:800;font-size:0.78rem;font-family:'Consolas',monospace;"
+                  />
+                  <span style="font-size:0.71rem;color:#34d399;font-weight:700;">%</span>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:2px;">
+                <label for="customStopLossPctInput" style="font-size:0.64rem;color:#94a3b8;font-weight:700;">Stop-Loss (-%)</label>
+                <div style="display:flex;align-items:center;gap:3px;">
+                  <input
+                    id="customStopLossPctInput"
+                    type="number"
+                    min="2"
+                    max="35"
+                    step="0.5"
+                    value="12.0"
+                    aria-label="Stop-Loss máximo por operación en porcentaje"
+                    style="width:100%;background:#0f172a;color:#fca5a5;border:1px solid rgba(239,68,68,0.45);border-radius:7px;padding:4px 6px;font-weight:800;font-size:0.78rem;font-family:'Consolas',monospace;"
+                  />
+                  <span style="font-size:0.71rem;color:#fca5a5;font-weight:700;">%</span>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span id="customStakeUsdPreview" style="font-size:0.68rem;color:#34d399;font-weight:700;">5.0% = $50.00 USD &bull; Paper: $2,500 | TP: +12.0% | SL: -12.0% | Ticks Ref: 10</span>
+              <button type="button" id="btnBetCustomPct" style="background:rgba(56,189,248,0.18);color:#38bdf8;border:1px solid rgba(56,189,248,0.45);border-radius:7px;padding:4px 9px;font-size:0.71rem;font-weight:800;cursor:pointer;">▶ Apostar %</button>
             </div>
           </div>
         </div>
@@ -1851,6 +1915,14 @@
     <section class="table-card" data-ws-section="agent">
       <div class="chart-header">
         <h2>📋 Historial de Apuestas Simuladas (5m)</h2>
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+          <button type="button" id="btnExportTradesCsv" onclick="window.exportSimulatedTrades('csv')" style="background:rgba(16,185,129,0.16);color:#34d399;border:1px solid rgba(16,185,129,0.45);border-radius:8px;padding:5px 11px;font-size:0.74rem;font-weight:700;cursor:pointer;">
+            ⬇ Descargar CSV
+          </button>
+          <button type="button" id="btnExportTradesJson" onclick="window.exportSimulatedTrades('json')" style="background:rgba(56,189,248,0.14);color:#38bdf8;border:1px solid rgba(56,189,248,0.42);border-radius:8px;padding:5px 11px;font-size:0.74rem;font-weight:700;cursor:pointer;">
+            ⬇ JSON
+          </button>
+        </div>
       </div>
       <table>
         <thead>
@@ -2171,6 +2243,54 @@
     let virtualTradesHistory = [];
     let equityCurvePoints = [1000.0];
     let betSeq = 1;
+    let simWasManuallyReset = false;
+    let userStakePct = 5.0;
+    let userStopLossPct = 12.0;
+    let userTakeProfitPct = 12.0;
+    let useCustomStakePct = true;
+    const LOSS_REVERSAL_MIN_TICKS = 10;
+    let lastLossCloseTicks = LOSS_REVERSAL_MIN_TICKS;
+
+    function updateStakePreviewUI() {
+      const stakePct = npClip(Number(userStakePct) || 5.0, 0.5, 20.0);
+      const stopPct = npClip(Number(userStopLossPct) || 12.0, 2.0, 35.0);
+      const tpPct = npClip(Number(userTakeProfitPct) || 12.0, 1.0, 100.0);
+      const symTicks = Math.max(LOSS_REVERSAL_MIN_TICKS, Number(lastLossCloseTicks) || LOSS_REVERSAL_MIN_TICKS);
+      const usdSim = (Math.max(0, virtualBankroll) * (stakePct / 100.0));
+      const paperEq = (window.__lastPaperEquityUsdc || 50000.0);
+      const usdPaper = paperEq * (stakePct / 100.0);
+      const prevEl = document.getElementById('customStakeUsdPreview');
+      if (prevEl) {
+        prevEl.textContent = `${stakePct.toFixed(1)}% = $${usdSim.toFixed(2)} USD • Paper: $${Math.round(usdPaper).toLocaleString('en-US')} | TP: +${tpPct.toFixed(1)}% | SL: -${stopPct.toFixed(1)}% | Ticks Ref: ${symTicks}`;
+      }
+      const kTap = document.getElementById('kellyTapAmt');
+      if (kTap) {
+        kTap.textContent = useCustomStakePct ? `${stakePct.toFixed(1)}% Cap` : 'Kelly';
+      }
+    }
+
+    let _riskSyncTimer = null;
+    function syncRiskParamsToServer() {
+      if (_riskSyncTimer) clearTimeout(_riskSyncTimer);
+      _riskSyncTimer = setTimeout(async () => {
+        try {
+          const res = await fetch('/api/final_agent/control', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              action: 'SET_RISK_PARAMS',
+              stake_capital_pct: userStakePct,
+              stop_loss_per_trade_pct: userStopLossPct,
+              take_profit_per_trade_pct: userTakeProfitPct
+            })
+          });
+          if (res.ok && window.refreshFinalAgentPanel) {
+            window.refreshFinalAgentPanel();
+          }
+        } catch (_) {}
+      }, 220);
+    }
 
     function saveSimStateToStorage() {
       try {
@@ -2179,9 +2299,15 @@
           activeVirtualBet,
           sessionWins,
           sessionLosses,
-          virtualTradesHistory: virtualTradesHistory.slice(0, 40),
-          equityCurvePoints: equityCurvePoints.slice(-60),
-          betSeq
+          virtualTradesHistory: virtualTradesHistory.slice(0, 250),
+          equityCurvePoints: equityCurvePoints.slice(-120),
+          betSeq,
+          simWasManuallyReset,
+          userStakePct,
+          userStopLossPct,
+          userTakeProfitPct,
+          useCustomStakePct,
+          lastLossCloseTicks
         }));
       } catch (_) {}
     }
@@ -2189,7 +2315,10 @@
     function loadSimStateFromStorage() {
       try {
         const raw = localStorage.getItem(SIM_STORAGE_KEY);
-        if (!raw) return;
+        if (!raw) {
+          updateStakePreviewUI();
+          return;
+        }
         const saved = JSON.parse(raw);
         if (typeof saved.virtualBankroll === 'number' && isFinite(saved.virtualBankroll)) {
           virtualBankroll = saved.virtualBankroll;
@@ -2201,10 +2330,37 @@
           equityCurvePoints = saved.equityCurvePoints;
         }
         if (typeof saved.betSeq === 'number' && saved.betSeq >= 1) betSeq = saved.betSeq;
+        if (typeof saved.simWasManuallyReset === 'boolean') simWasManuallyReset = saved.simWasManuallyReset;
+        if (typeof saved.userStakePct === 'number' && isFinite(saved.userStakePct)) {
+          userStakePct = npClip(saved.userStakePct, 0.5, 20.0);
+        }
+        if (typeof saved.userStopLossPct === 'number' && isFinite(saved.userStopLossPct)) {
+          userStopLossPct = npClip(saved.userStopLossPct, 2.0, 35.0);
+        }
+        if (typeof saved.userTakeProfitPct === 'number' && isFinite(saved.userTakeProfitPct)) {
+          userTakeProfitPct = npClip(saved.userTakeProfitPct, 1.0, 100.0);
+        }
+        if (typeof saved.lastLossCloseTicks === 'number' && isFinite(saved.lastLossCloseTicks)) {
+          lastLossCloseTicks = Math.round(npClip(saved.lastLossCloseTicks, 6, 120));
+        }
+        if (typeof saved.useCustomStakePct === 'boolean') {
+          useCustomStakePct = saved.useCustomStakePct;
+        }
         if (saved.activeVirtualBet && typeof saved.activeVirtualBet === 'object') {
           activeVirtualBet = saved.activeVirtualBet;
         }
       } catch (_) {}
+
+      const stakeEl = document.getElementById('customStakePctInput');
+      const slEl = document.getElementById('customStopLossPctInput');
+      const tpEl = document.getElementById('customTakeProfitPctInput');
+      const useChk = document.getElementById('useCustomStakePctCheck');
+      if (stakeEl) stakeEl.value = userStakePct.toFixed(1);
+      if (slEl) slEl.value = userStopLossPct.toFixed(1);
+      if (tpEl) tpEl.value = userTakeProfitPct.toFixed(1);
+      if (useChk) useChk.checked = useCustomStakePct;
+      updateStakePreviewUI();
+      syncRiskParamsToServer();
     }
 
     let latestMa = null;
@@ -2545,8 +2701,8 @@
 
       if (!priceToBeat) priceToBeat = liveSpotPrice;
 
-      // Ejecutar inferencia instantánea de Laya en cada micro-tick de 1ms
-      recomputeLayaRealtime();
+      // Ejecutar inferencia instantánea de Laya en cada micro-tick de mercado real
+      recomputeLayaRealtime(true);
 
       if (atomicNowMs - lastChartPushMs >= 500) {
         lastChartPushMs = atomicNowMs;
@@ -2585,7 +2741,7 @@
     }
 
     // 3. Inferencia Neuronal Instantánea de Laya (Cero Delay) + Valoración CLOB Realista
-    function recomputeLayaRealtime() {
+    function recomputeLayaRealtime(isMarketTick = false) {
       const n = tickRealPrices.length;
       if (n < 4) {
         layaPredictedPrice = liveSpotPrice;
@@ -2694,29 +2850,53 @@
         b.peak_pnl = Math.max(b.peak_pnl || 0, fpnl);
         b.peak_roi = Math.max(b.peak_roi || 0, froi);
 
-        // Cierre Autónomo Intra-Ventana: el agente decide cerrar antes de 5m para asegurar ganancias (grandes o pequeñas) o cortar reversión
+        // Cierre Autónomo Intra-Ventana: Retención Simétrica por Ticks, Take-Profit Declarado y Stop-Loss Determinista
+        if (isMarketTick) {
+          b.ticks_held = (b.ticks_held || 0) + 1;
+        }
         const holdSec = Math.max(0, (getAtomicNowMs() - (b.opened_ms || getAtomicNowMs())) / 1000.0);
+        const effStopLossPct = npClip(Number(userStopLossPct) || 12.0, 2.0, 35.0);
+        const effTakeProfitPct = npClip(Number(userTakeProfitPct) || 12.0, 1.0, 100.0);
+        const ticksHeld = Number(b.ticks_held || 0);
+        const symmetricHoldTicks = Math.max(
+          LOSS_REVERSAL_MIN_TICKS,
+          Number(lastLossCloseTicks) || LOSS_REVERSAL_MIN_TICKS
+        );
         if (holdSec >= 1.0) {
           let autoEarlyCloseReason = '';
-          if (fpnl >= 0.30 || froi >= 3.0) {
-            autoEarlyCloseReason = 'TAKE-PROFIT IA';
+          if (froi <= -effStopLossPct) {
+            autoEarlyCloseReason = `STOP-LOSS (-${effStopLossPct.toFixed(1)}%)`;
+          } else if (froi >= effTakeProfitPct) {
+            autoEarlyCloseReason = `TAKE-PROFIT (+${effTakeProfitPct.toFixed(1)}%)`;
+          } else if (ticksHeld >= LOSS_REVERSAL_MIN_TICKS && holdSec >= 10.0 && layaTrend !== b.direction && froi <= -Math.min(6.5, effStopLossPct * 0.6)) {
+            autoEarlyCloseReason = 'STOP REVERSIÓN IA';
+          } else if (remainingWindowSec <= 45 && !b.winning_now && froi <= -Math.min(5.0, effStopLossPct * 0.5)) {
+            autoEarlyCloseReason = 'STOP PROTECCIÓN <45s';
           } else if (
-            fpnl >= 0.04
-            && froi > 0.15
-            && (holdSec >= 12.0 || layaTrend !== b.direction || point1ModelConfPct < 82.0 || remainingWindowSec <= 75)
+            ticksHeld >= symmetricHoldTicks
+            && holdSec >= 10.0
+            && (b.peak_roi || 0) >= Math.max(3.0, effTakeProfitPct * 0.65)
+            && fpnl > 0
+            && froi <= (b.peak_roi || 0) * 0.65
           ) {
-            autoEarlyCloseReason = 'GANANCIA ASEGURADA IA';
-          } else if ((b.peak_roi || 0) >= 1.5 && fpnl > 0 && froi <= (b.peak_roi || 0) * 0.65) {
             autoEarlyCloseReason = 'TRAILING PROFIT IA';
           } else if (
-            fpnl > 0
+            ticksHeld >= symmetricHoldTicks
+            && holdSec >= 10.0
+            && fpnl > 0
+            && froi >= Math.max(1.5, effTakeProfitPct * 0.35)
+            && (layaTrend !== b.direction || remainingWindowSec <= 45)
+          ) {
+            autoEarlyCloseReason = 'GANANCIA ASEGURADA IA';
+          } else if (
+            ticksHeld >= symmetricHoldTicks
+            && holdSec >= 10.0
+            && fpnl > 0
             && latestOfficeDesk
             && latestOfficeDesk.qwen_brain
             && latestOfficeDesk.qwen_brain.action === 'SELL'
           ) {
             autoEarlyCloseReason = 'CIERRE CIO QWEN';
-          } else if (holdSec >= 20.0 && layaTrend !== b.direction && point1ModelConfPct > 84.0 && froi <= -7.5) {
-            autoEarlyCloseReason = 'STOP REVERSIÓN IA';
           }
 
           if (autoEarlyCloseReason) {
@@ -2993,13 +3173,17 @@
           pnlEl.className = fpnl >= 0 ? 'diff-positive' : 'diff-negative';
         }
         if (betDescEl) {
-          betDescEl.textContent = activeVirtualBet.winning_now
+          const ticksReq = Math.max(LOSS_REVERSAL_MIN_TICKS, Number(lastLossCloseTicks) || LOSS_REVERSAL_MIN_TICKS);
+          const tpSlTag = ` | Ticks: ${activeVirtualBet.ticks_held || 0}/${ticksReq} | TP: +${Number(userTakeProfitPct).toFixed(1)}% / SL: -${Number(userStopLossPct).toFixed(1)}%`;
+          betDescEl.textContent = (activeVirtualBet.winning_now
             ? `🟢 Ganando vs Target: al 00:00 cobras $${activeVirtualBet.shares.toFixed(2)} (+$${(activeVirtualBet.shares - activeVirtualBet.stake_usd).toFixed(2)})`
-            : `🔴 Debajo de meta (${fmt(priceToBeat)}): al 00:00 expira en $0.00 (-$${activeVirtualBet.stake_usd.toFixed(2)})`;
+            : `🔴 Debajo de meta (${fmt(priceToBeat)}): al 00:00 expira en $0.00 (-$${activeVirtualBet.stake_usd.toFixed(2)})`) + tpSlTag;
         }
       } else {
         if (startBtn) {
-          startBtn.innerHTML = `<span>▶</span> INICIAR APUESTA (Kelly)`;
+          startBtn.innerHTML = useCustomStakePct
+            ? `<span>▶</span> INICIAR APUESTA (${userStakePct.toFixed(1)}% Cap)`
+            : `<span>▶</span> INICIAR APUESTA (Kelly)`;
           startBtn.style.background = 'linear-gradient(135deg, #10b981 0%, #059669 100%)';
         }
         if (liveStakeEl) liveStakeEl.textContent = `$0.00 (Sin posición)`;
@@ -3233,7 +3417,10 @@
       const askProb = askCents / 100.0;
 
       let stake = 25.0;
-      if (stakeMode === 'kelly' || stakeMode === 'kelly_main_btn') {
+      if (stakeMode === 'custom_pct' || ((stakeMode === 'kelly' || stakeMode === 'kelly_main_btn') && useCustomStakePct)) {
+        const pctFrac = npClip((Number(userStakePct) || 5.0) / 100.0, 0.005, 0.20);
+        stake = +Math.max(1.0, virtualBankroll * pctFrac).toFixed(2);
+      } else if (stakeMode === 'kelly' || stakeMode === 'kelly_main_btn') {
         const b = (1 - askProb) / askProb;
         const p = layaConfidence;
         const kellyFrac = Math.min(0.08, Math.max(0.02, ((p * b - (1 - p)) / b) * 0.25));
@@ -3280,6 +3467,7 @@
           floating_roi: -2.0,
           peak_pnl: 0.0,
           peak_roi: 0.0,
+          ticks_held: 0,
           winning_now: dir === 'UP' ? (liveSpotPrice >= priceToBeat) : (liveSpotPrice < priceToBeat)
         };
       }
@@ -3292,6 +3480,7 @@
       if (window.playTradeSound) window.playTradeSound('OPEN');
       spawnFloatingBubble(Math.round(stake), dir === 'UP');
       saveSimStateToStorage();
+      updateStakePreviewUI();
       fetch('/api/bet_now').catch(() => {});
       recomputeLayaRealtime();
       updateFastDOM('BET-OPEN');
@@ -3343,6 +3532,11 @@
         if (won) sessionWins += 1;
         else sessionLosses += 1;
 
+        const closedTicks = Number(b.ticks_held || 0);
+        if (!won && closedTicks > 0) {
+          lastLossCloseTicks = Math.round(npClip(closedTicks, 6, 120));
+        }
+
         virtualBankroll = +(virtualBankroll + payoutUsd).toFixed(2);
         equityCurvePoints.push(virtualBankroll);
 
@@ -3356,7 +3550,10 @@
           outcome: outcomeLabel,
           roi: roi,
           pnl: pnl,
-          bankroll: virtualBankroll
+          bankroll: virtualBankroll,
+          ticks_held: closedTicks,
+          tp_pct: +Number(userTakeProfitPct || 12.0).toFixed(1),
+          sl_pct: +Number(userStopLossPct || 12.0).toFixed(1)
         });
 
         const notice = document.getElementById('betHelperNotice');
@@ -3376,6 +3573,7 @@
 
         activeVirtualBet = null;
         saveSimStateToStorage();
+        updateStakePreviewUI();
         fetch('/api/settle_now').catch(() => {});
         updateFastDOM('SETTLED');
         renderTradesAndEquity();
@@ -3404,6 +3602,7 @@
 
     document.getElementById('btnSettleNow').addEventListener('click', () => settleVirtualBet(true));
     document.getElementById('btnResetBank').addEventListener('click', () => {
+      isSettlingVirtualBet = false;
       virtualBankroll = 1000.0;
       sessionWins = 0;
       sessionLosses = 0;
@@ -3411,12 +3610,70 @@
       virtualTradesHistory = [];
       equityCurvePoints = [1000.0];
       betSeq = 1;
+      simWasManuallyReset = true;
+      autoOperatedWindowBucket = currentWindowStartBucket;
+      lastAutoCloseMs = 0;
+      lastLossCloseTicks = LOSS_REVERSAL_MIN_TICKS;
       saveSimStateToStorage();
-      fetch('/api/reset_bankroll').catch(() => {});
+      if (equityChartInstance) {
+        equityChartInstance.destroy();
+        equityChartInstance = null;
+      }
+      updateStakePreviewUI();
       updateFastDOM('RESET');
       renderTradesAndEquity();
       renderL2AndEdgeSection(true);
+      const notice = document.getElementById('betHelperNotice');
+      if (notice) {
+        notice.innerHTML = '🔄 <strong>Capital restaurado a $1,000.00 USD:</strong> Curva e historial reiniciados sin operaciones previas.';
+      }
+      fetch('/api/reset_bankroll', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     });
+
+    function bindRiskPctInput(inputEl, minVal, maxVal, fallbackVal, setterFn) {
+      if (!inputEl) return;
+      inputEl.addEventListener('input', () => {
+        const val = parseFloat(inputEl.value);
+        if (!isNaN(val)) {
+          setterFn(npClip(val, minVal, maxVal));
+          updateStakePreviewUI();
+          saveSimStateToStorage();
+          syncRiskParamsToServer();
+        }
+      });
+      inputEl.addEventListener('change', () => {
+        const val = parseFloat(inputEl.value);
+        const clamped = npClip(isNaN(val) ? fallbackVal : val, minVal, maxVal);
+        setterFn(clamped);
+        inputEl.value = clamped.toFixed(1);
+        updateStakePreviewUI();
+        saveSimStateToStorage();
+        syncRiskParamsToServer();
+      });
+    }
+
+    const customStakePctInput = document.getElementById('customStakePctInput');
+    const customTakeProfitPctInput = document.getElementById('customTakeProfitPctInput');
+    const customStopLossPctInput = document.getElementById('customStopLossPctInput');
+    const useCustomStakePctCheck = document.getElementById('useCustomStakePctCheck');
+    const btnBetCustomPct = document.getElementById('btnBetCustomPct');
+
+    bindRiskPctInput(customStakePctInput, 0.5, 20.0, 5.0, (v) => { userStakePct = v; });
+    bindRiskPctInput(customTakeProfitPctInput, 1.0, 100.0, 12.0, (v) => { userTakeProfitPct = v; });
+    bindRiskPctInput(customStopLossPctInput, 2.0, 35.0, 12.0, (v) => { userStopLossPct = v; });
+
+    if (useCustomStakePctCheck) {
+      useCustomStakePctCheck.addEventListener('change', () => {
+        useCustomStakePct = !!useCustomStakePctCheck.checked;
+        updateStakePreviewUI();
+        saveSimStateToStorage();
+        updateFastDOM('STAKE-MODE');
+      });
+    }
+
+    if (btnBetCustomPct) {
+      btnBetCustomPct.addEventListener('click', () => openVirtualBet('custom_pct'));
+    }
 
     function spawnFloatingBubble(amount, isUp) {
       const feed = document.getElementById('floatingBetsFeed');
@@ -4078,6 +4335,89 @@
       });
     }
 
+    function _csvEscapeField(val) {
+      const s = String(val == null ? '' : val);
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }
+
+    window.exportSimulatedTrades = function(format = 'csv') {
+      if (!virtualTradesHistory || virtualTradesHistory.length === 0) {
+        const notice = document.getElementById('betHelperNotice');
+        if (notice) {
+          notice.innerHTML = 'ℹ️ <strong>Sin historial para exportar:</strong> Ejecuta o cierra al menos una apuesta simulada antes de descargar.';
+        }
+        return;
+      }
+
+      const now = new Date();
+      const pad2 = n => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}_${pad2(now.getHours())}-${pad2(now.getMinutes())}`;
+      const fmtLower = String(format || 'csv').toLowerCase();
+
+      let content = '';
+      let mime = 'text/csv;charset=utf-8;';
+      let filename = `historial_apuestas_5m_${stamp}.csv`;
+
+      if (fmtLower === 'json') {
+        mime = 'application/json;charset=utf-8;';
+        filename = `historial_apuestas_5m_${stamp}.json`;
+        content = JSON.stringify({
+          exported_at: now.toISOString(),
+          bankroll_usd: virtualBankroll,
+          wins: sessionWins,
+          losses: sessionLosses,
+          stake_pct: userStakePct,
+          take_profit_pct: userTakeProfitPct,
+          stop_loss_pct: userStopLossPct,
+          symmetric_hold_ticks_ref: Math.max(LOSS_REVERSAL_MIN_TICKS, Number(lastLossCloseTicks) || LOSS_REVERSAL_MIN_TICKS),
+          total_trades: virtualTradesHistory.length,
+          trades: virtualTradesHistory
+        }, null, 2);
+      } else {
+        const headers = [
+          'Ticket',
+          'Hora',
+          'Direccion',
+          'BTC_Entrada_Salida',
+          'Confianza_Pct',
+          'Inversion_USD',
+          'Resultado',
+          'ROI_Pct',
+          'PnL_USD',
+          'Banca_USD',
+          'Ticks_Mantenidos',
+          'TP_Pct',
+          'SL_Pct'
+        ];
+        const rows = virtualTradesHistory.map(t => [
+          t.id,
+          t.time,
+          t.direction,
+          t.btc_move,
+          t.conf,
+          Number(t.stake || 0).toFixed(2),
+          t.outcome,
+          Number(t.roi || 0).toFixed(2),
+          Number(t.pnl || 0).toFixed(2),
+          Number(t.bankroll || 0).toFixed(2),
+          t.ticks_held != null ? t.ticks_held : '',
+          t.tp_pct != null ? t.tp_pct : Number(userTakeProfitPct).toFixed(1),
+          t.sl_pct != null ? t.sl_pct : Number(userStopLossPct).toFixed(1)
+        ].map(_csvEscapeField).join(','));
+        content = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+      }
+
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
     // 7. Sincronizar RL y parámetros de mercado en segundo plano con server.py
     async function syncAgentsBackground(endpoint = '/api/compare') {
       try {
@@ -4124,8 +4464,8 @@
         }
         renderL2AndEdgeSection(true);
 
-        // Poblar tabla inicial con el backtest si aún no hay apuestas cerradas en esta sesión
-        if (virtualTradesHistory.length === 0 && data.backtest_sim && data.backtest_sim.trades_log) {
+        // Poblar tabla inicial con el backtest solo en el primer arranque sin reinicio manual
+        if (!simWasManuallyReset && virtualTradesHistory.length === 0 && data.backtest_sim && data.backtest_sim.trades_log) {
           data.backtest_sim.trades_log.slice(-8).reverse().forEach(bt => {
             virtualTradesHistory.push({
               id: `SIM-${bt.trade_num}`,
@@ -4467,13 +4807,16 @@
       }
 
       async function fetchAgentStatus(force = false) {
-        if (agentStatusInFlight || (!force && document.hidden)) return;
+        if (agentStatusInFlight && !force) return;
+        if (!force && document.hidden) return;
         agentStatusInFlight = true;
         try {
           const res = await fetch('/api/final_agent/status', { credentials: 'same-origin' });
           if (!res.ok) return;
           statePayload = await res.json();
           const stNow = (statePayload && statePayload.agent_state) || {};
+          window.__lastPaperEquityUsdc = Number(stNow.total_equity_usdc || 50000.0);
+          updateStakePreviewUI();
           const curShares = Number(stNow.position_shares || 0);
           const curPnl = Number(stNow.net_pnl_usdc || 0);
           if (prevPaperShares !== null) {
@@ -4493,6 +4836,7 @@
           agentStatusInFlight = false;
         }
       }
+      window.refreshFinalAgentPanel = () => fetchAgentStatus(true);
 
       window.triggerAgentControl = async function(action, liquidateOnStop) {
         try {
@@ -4504,7 +4848,18 @@
           });
           const d = await res.json();
           noticeText = d.message || ('Acción ejecutada: ' + action);
-          await fetchAgentStatus();
+          if (statePayload && d && d.state) {
+            statePayload.agent_state = d.state;
+            if (d.risk_config) statePayload.risk_config = d.risk_config;
+            if (action === 'RESET') {
+              statePayload.recent_decisions_live = [];
+              if (statePayload.latest_cycle) statePayload.latest_cycle.state = d.state;
+            }
+            window.__lastPaperEquityUsdc = Number(d.state.total_equity_usdc || 50000.0);
+            updateStakePreviewUI();
+            renderPanel();
+          }
+          await fetchAgentStatus(true);
         } catch (e) {
           noticeText = 'Error en control del agente: ' + e;
           renderPanel();
@@ -4735,6 +5090,7 @@
                     <span style="color:${rsk.approved ? '#10b981' : '#fbbf24'};font-size:0.72rem;">${rsk.risk_status || 'OK_ACTIVE'}</span>
                   </h3>
                   <div class="kv-row" style="margin-top:6px;"><span>Exposición / Límite:</span><span>${Number(st.exposure_pct || 0).toFixed(1)}% / máx ${rCfg.max_exposure_pct || 20}%</span></div>
+                  <div class="kv-row"><span>% Capital / Trade (TP / SL):</span><span style="color:#38bdf8;">${Number(rCfg.stake_capital_pct || 5.0).toFixed(1)}% ($${Number(rCfg.default_order_size_usdc || 2500).toLocaleString('en-US', { maximumFractionDigits: 0 })}) &bull; <strong style="color:#34d399;">TP +${Number(rCfg.take_profit_per_trade_pct || 12.0).toFixed(1)}%</strong> / <strong style="color:#fca5a5;">SL -${Number(rCfg.stop_loss_per_trade_pct || 12.0).toFixed(1)}%</strong></span></div>
                   <div class="kv-row"><span>Pérdida Diaria:</span><span>$${Number(st.daily_pnl_usdc || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} / -$${Number(rCfg.max_daily_loss_usdc || 2500).toLocaleString()}</span></div>
                   <div class="kv-row">
                     <span>Ventana 5m (&lt;60s):</span>
