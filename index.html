@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Laya AI v1.6.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
+  <title>Laya AI v1.8.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
   <script type="application/ld+json" id="polymarketSchemaJsonLd">
   {
     "@context": "https://schema.org",
@@ -1184,7 +1184,7 @@
 
     .constellation-canvas-wrap {
       width: 100%;
-      height: 290px;
+      height: 390px;
       border-radius: 12px;
       border: 1px solid var(--border);
       background: radial-gradient(circle at 50% 50%, rgba(30, 27, 75, 0.36), rgba(3, 7, 18, 0.96));
@@ -1375,7 +1375,7 @@
       <div class="brand">
         <div class="btc-badge">&#8383;</div>
         <div>
-          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v1.6.0</span></h1>
+          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v1.8.0</span></h1>
           <p id="windowSubtitle">Sincronizado en Tiempo Real (60 FPS) &bull; Ventana 5 Minutos</p>
         </div>
       </div>
@@ -1971,9 +1971,9 @@
     <section class="constellation-section" data-ws-section="constellation">
       <div class="chart-header">
         <div>
-          <h2>🌌 Orquesta Estelar de Agentes (Tiempo Real)</h2>
+          <h2>🌌 Constelación de Arquitectura Completa (Flujo en Tiempo Real)</h2>
           <p style="font-size:0.78rem;color:var(--text-muted);">
-            Cada agente está representado por una estrella; los fotones muestran el flujo en tiempo real entre ellos.
+            7 nodos vivos (Oráculos/CLOB &rarr; <strong id="constellationArchLabel" style="color:#c084fc;">MLP-Lags24 + XGBoost Prior</strong> &rarr; Laya-1 &rarr; Laya-2 &rarr; Qwen CIO &rarr; Barrera Riesgo &rarr; Paper/SQLite) y paquetes de datos en tiempo real.
           </p>
         </div>
         <span style="font-size:0.76rem;color:var(--poly-blue);font-weight:600;" id="statusFooter">
@@ -2092,6 +2092,12 @@
     let lastSyncEdgeCents = 0.0;
     let lastSyncBrierAfter = 0.0887;
     let latestOfficeDesk = null;
+    let realClobQuoteTs = 0;
+    let realUpBestBidCents = 0;
+    let realUpBestAskCents = 0;
+    let realDownBestBidCents = 0;
+    let realDownBestAskCents = 0;
+    let realClobSource = 'ESTIMADO';
     let currentKellyFractionPct = 0.0;
     const SIM_STORAGE_KEY = 'laya_poly_sim_state_v1';
     const SOUND_STORAGE_KEY = 'laya_sound_enabled_v1';
@@ -2462,6 +2468,39 @@
           activeDownTokenId = sync.down_token_id || '';
           subscribePolyClobTokens();
         }
+        if (sync.up_cents && sync.down_cents && (sync.clob_source === 'clob_api_live' || sync.clob_source === 'gamma_outcome_prices')) {
+          const wsFresh = (Date.now() - realClobQuoteTs) < 2500 && realClobSource === 'clob_ws_live';
+          if (!wsFresh) {
+            currentUpCents = Math.max(1, Math.min(99, Math.round(Number(sync.up_cents))));
+            currentDownCents = Math.max(1, Math.min(99, Math.round(Number(sync.down_cents))));
+            if (sync.up_best_bid) realUpBestBidCents = +(Number(sync.up_best_bid) * 100).toFixed(1);
+            if (sync.up_best_ask) realUpBestAskCents = +(Number(sync.up_best_ask) * 100).toFixed(1);
+            if (sync.down_best_bid) realDownBestBidCents = +(Number(sync.down_best_bid) * 100).toFixed(1);
+            if (sync.down_best_ask) realDownBestAskCents = +(Number(sync.down_best_ask) * 100).toFixed(1);
+            realClobQuoteTs = Date.now();
+            realClobSource = sync.clob_source || 'clob_api_live';
+          }
+          if (sync.clob_spread !== undefined) {
+            lastSyncSpreadPct = +(Number(sync.clob_spread) * 100).toFixed(3);
+          }
+          if (sync.clob_imbalance !== undefined) {
+            lastSyncClobImbalance = Number(sync.clob_imbalance);
+          }
+          if (Array.isArray(sync.up_bids) && sync.up_bids.length) {
+            latestOrderbookL2 = {
+              mid: sync.up_mid || (currentUpCents / 100.0),
+              spread: sync.clob_spread || 0.015,
+              imbalance: sync.clob_imbalance || 0.0,
+              depth_usd: sync.clob_depth_usd || 1850.0,
+              bids: sync.up_bids,
+              asks: sync.up_asks || [],
+              up_bids: sync.up_bids,
+              up_asks: sync.up_asks || [],
+              down_bids: sync.down_bids || [],
+              down_asks: sync.down_asks || []
+            };
+          }
+        }
       } catch (_) {
       } finally {
         polySyncInFlight = false;
@@ -2614,14 +2653,41 @@
           try {
             const data = JSON.parse(ev.data);
             const items = Array.isArray(data) ? data : [data];
-            items.forEach(item => {
-              if (item.asset_id && item.asset_id === activeUpTokenId && item.price) {
-                const p = parseFloat(item.price);
-                if (!isNaN(p) && p > 0.01 && p < 0.99) {
-                  currentUpCents = Math.round(p * 100);
-                  currentDownCents = Math.max(1, 101 - currentUpCents);
-                }
+            const applyAssetQuote = (assetId, bidP, askP, lastP) => {
+              if (!assetId) return;
+              const isUp = assetId === activeUpTokenId;
+              const isDown = activeDownTokenId && assetId === activeDownTokenId;
+              if (!isUp && !isDown) return;
+              let midP = lastP;
+              if (bidP > 0 && askP > 0) midP = (bidP + askP) / 2.0;
+              if (!midP || midP <= 0.01 || midP >= 0.99) return;
+              if (isUp) {
+                currentUpCents = Math.round(midP * 100);
+                currentDownCents = Math.max(1, 100 - currentUpCents);
+                if (bidP > 0) realUpBestBidCents = +(bidP * 100).toFixed(1);
+                if (askP > 0) realUpBestAskCents = +(askP * 100).toFixed(1);
+              } else {
+                currentDownCents = Math.round(midP * 100);
+                currentUpCents = Math.max(1, 100 - currentDownCents);
+                if (bidP > 0) realDownBestBidCents = +(bidP * 100).toFixed(1);
+                if (askP > 0) realDownBestAskCents = +(askP * 100).toFixed(1);
               }
+              realClobQuoteTs = Date.now();
+              realClobSource = 'clob_ws_live';
+            };
+            items.forEach(item => {
+              if (Array.isArray(item.price_changes)) {
+                item.price_changes.forEach(pc => {
+                  applyAssetQuote(pc.asset_id, parseFloat(pc.best_bid || 0), parseFloat(pc.best_ask || 0), parseFloat(pc.price || 0));
+                });
+              }
+              let bidP = parseFloat(item.best_bid || 0);
+              let askP = parseFloat(item.best_ask || 0);
+              if ((!bidP || !askP) && Array.isArray(item.bids) && item.bids.length && Array.isArray(item.asks) && item.asks.length) {
+                bidP = Math.max(...item.bids.map(b => parseFloat(b.price || 0)));
+                askP = Math.min(...item.asks.map(a => parseFloat(a.price || 1)));
+              }
+              applyAssetQuote(item.asset_id, bidP, askP, parseFloat(item.price || 0));
             });
           } catch (_) {}
         };
@@ -2786,11 +2852,15 @@
       layaConfidence = Math.min(0.965, Math.max(0.51, rawConf));
       layaBoolean = layaConfidence >= layaOptimalThreshold;
 
-      // Cuotas dinámicas Up ¢ / Down ¢ idénticas a Polymarket (opción binaria con τ)
-      const probSigma = Math.max(12.0, tickStd * 5.0 * Math.sqrt(Math.max(0.18, tauFrac)));
-      const probUp = npClip(0.50 + (distFromBeat / probSigma) * 0.38, 0.06, 0.94);
-      currentUpCents = Math.round(probUp * 100);
-      currentDownCents = Math.max(1, 101 - currentUpCents);
+      // Cuotas dinámicas Up ¢ / Down ¢: priorizar cotización real CLOB API/WS, fallback sintético con τ
+      const hasLiveClobQuote = (Date.now() - realClobQuoteTs) < 8000 && realClobQuoteTs > 0;
+      if (!hasLiveClobQuote) {
+        const probSigma = Math.max(12.0, tickStd * 5.0 * Math.sqrt(Math.max(0.18, tauFrac)));
+        const probUp = npClip(0.50 + (distFromBeat / probSigma) * 0.38, 0.06, 0.94);
+        currentUpCents = Math.round(probUp * 100);
+        currentDownCents = Math.max(1, 101 - currentUpCents);
+        realClobSource = 'ESTIMADO';
+      }
 
       // Punto 1 (Modelo Predictivo Sencillo y Bien Calibrado): Platt/Signal + Fiabilidad (1 - Brier)
       point1ModelConfPct = +(npClip(0.55 * lastSyncCalibPct + 0.45 * (layaConfidence * 100.0), 0.0, 99.5)).toFixed(1);
@@ -2830,10 +2900,13 @@
           ? (liveSpotPrice - b.entry_btc)
           : (b.entry_btc - liveSpotPrice);
 
-        // Sensibilidad del precio de la opción en centavos por cada dólar que se mueve BTC
+        // Precio Bid real del CLOB API/WS si está fresco, o delta BTC cuando no hay libro activo
+        const liveBidForDir = b.direction === 'UP' ? realUpBestBidCents : realDownBestBidCents;
+        const useRealClobBid = hasLiveClobQuote && liveBidForDir > 1.0 && liveBidForDir < 99.0;
         const centsDelta = (btcMoveFromEntry / Math.max(15.0, tickStd * 4.5)) * 28.0;
-        // Al comprar pagaste el Ask (mid + 1¢); para vender anticipadamente en el CLOB recibes el Bid (mid - 1¢)
-        const currentBidCents = npClip(b.entry_ask_cents - 1.5 + centsDelta, 2.0, 98.0);
+        const currentBidCents = useRealClobBid
+          ? npClip(liveBidForDir, 2.0, 98.0)
+          : npClip(b.entry_ask_cents - 1.5 + centsDelta, 2.0, 98.0);
         const markVal = +(b.shares * (currentBidCents / 100.0)).toFixed(2);
         const fpnl = +(markVal - b.stake_usd).toFixed(2);
         const froi = +((fpnl / b.stake_usd) * 100).toFixed(2);
@@ -3412,8 +3485,10 @@
       const dir = stakeMode === 'kelly' || stakeMode === 'kelly_main_btn' ? layaTrend : selectedDirection;
       selectDirection(dir);
       const midCents = dir === 'UP' ? currentUpCents : currentDownCents;
-      // En el CLOB de Polymarket compras al precio Ask (mid + 1¢)
-      const askCents = Math.min(98, Math.max(3, midCents + 1));
+      const liveAskForDir = dir === 'UP' ? realUpBestAskCents : realDownBestAskCents;
+      const hasFreshAsk = (Date.now() - realClobQuoteTs) < 8000 && liveAskForDir > 1.0 && liveAskForDir < 99.0;
+      // En el CLOB de Polymarket compras al Best Ask real (o mid + 1¢ de respaldo)
+      const askCents = Math.min(98, Math.max(3, hasFreshAsk ? Math.round(liveAskForDir) : (midCents + 1)));
       const askProb = askCents / 100.0;
 
       let stake = 25.0;
@@ -4437,6 +4512,10 @@
             calibSubEl.textContent = `Fiabilidad RL: ${latestRl.calibration_index_pct.toFixed(1)}% (${latestRl.episodes_trained} ep)`;
           }
         }
+        const constArchEl = document.getElementById('constellationArchLabel');
+        if (constArchEl && latestRl.architecture) {
+          constArchEl.textContent = `${latestRl.architecture} (${latestRl.feature_dim || 24}D)`;
+        }
         if (latestRl.brier_after !== undefined) {
           lastSyncBrierAfter = Number(latestRl.brier_after);
         }
@@ -4524,7 +4603,26 @@
         const busContainer = document.getElementById('messageBusContainer');
         if (busContainer) {
           busContainer.innerHTML = '';
-          (latestMa.message_bus || []).forEach(msg => {
+          const archName = (latestRl && latestRl.architecture) ? `${latestRl.architecture} (${latestRl.feature_dim || 24}D)` : 'MLP-Lags24 + XGBoost Prior (24D)';
+          const liveSpotFmt = liveSpotPrice > 0 ? `$${Number(liveSpotPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '$--';
+          const baseMsgs = [
+            {
+              id: 'IN-0',
+              from: 'Oráculos & CLOB API',
+              to: `LayaRL (${archName})`,
+              time: new Date().toLocaleTimeString(),
+              summary: `Spot: ${liveSpotFmt} | CLOB (${realClobSource}): UP ${currentUpCents}¢ / DOWN ${currentDownCents}¢ | Spread ${lastSyncSpreadPct.toFixed(2)}% -> Vector causal 24D (X + Δ1 + EMA)`
+            },
+            ...(latestMa.message_bus || []),
+            {
+              id: 'OUT-5',
+              from: 'Paper $50k / Vivo $1k',
+              to: 'SQLite WAL + Checkpoint RL',
+              time: new Date().toLocaleTimeString(),
+              summary: `Vivo: $${virtualBankroll.toFixed(2)} | Paper: $${Number(window.__lastPaperEquityUsdc || 50000).toLocaleString('en-US', { minimumFractionDigits: 2 })} | TP +${Number(userTakeProfitPct).toFixed(1)}% / SL -${Number(userStopLossPct).toFixed(1)}% | Brier ${lastSyncBrierAfter.toFixed(4)}`
+            }
+          ];
+          baseMsgs.forEach(msg => {
             const div = document.createElement('div');
             div.className = 'bus-msg';
             div.innerHTML = `
@@ -4565,8 +4663,8 @@
     }
 
     // =========================================================================
-    // CONSTELACIÓN MINIMALISTA EN TIEMPO REAL:
-    // 1 ESTRELLA POR AGENTE + FOTONES CON TRAYECTORIA CURVA
+    // CONSTELACIÓN DE ARQUITECTURA COMPLETA EN TIEMPO REAL:
+    // 7 NODOS + 8 FLUJOS ANIMADOS CON TELEMETRÍA EN VIVO
     // =========================================================================
     const skyCanvas = document.getElementById('constellationCanvas');
     if (skyCanvas) {
@@ -4574,57 +4672,118 @@
 
       function resizeSky() {
         const r = skyCanvas.parentElement.getBoundingClientRect();
-        skyCanvas.width = r.width;
-        skyCanvas.height = r.height;
+        skyCanvas.width = Math.max(320, r.width);
+        skyCanvas.height = Math.max(260, r.height);
       }
       window.addEventListener('resize', resizeSky);
       resizeSky();
 
+      const bgFieldStars = Array.from({ length: 42 }, (_, idx) => ({
+        fx: ((idx * 73 + 19) % 97) / 97,
+        fy: ((idx * 41 + 37) % 93) / 93,
+        r: 0.7 + (idx % 3) * 0.45,
+        phase: idx * 0.7
+      }));
+
       const curvedPhotons = [
-        { from: 0, to: 1, t: 0.05, speed: 0.0075, curveOffset: -76, color: '#38bdf8', label: 'MSG-1: Laya-1 Señal & Flujo' },
-        { from: 1, to: 2, t: 0.38, speed: 0.0075, curveOffset: -76, color: '#a855f7', label: 'MSG-2: Laya-2 CLOB & Kelly' },
-        { from: 2, to: 3, t: 0.68, speed: 0.0075, curveOffset: -76, color: '#f59e0b', label: 'MSG-3: Veredicto Qwen CIO' },
-        { from: 3, to: 1, t: 0.22, speed: 0.0055, curveOffset: 182, color: '#10b981', label: 'MSG-4: Feedback & Auditoría' }
+        {
+          from: 0, to: 1, t: 0.04, speed: 0.0085, curveOffset: -46, color: '#38bdf8',
+          labelFn: () => `BTC $${liveSpotPrice ? Math.round(liveSpotPrice).toLocaleString('en-US') : '--'} • 24D`
+        },
+        {
+          from: 0, to: 3, t: 0.22, speed: 0.0065, curveOffset: -74, color: '#06b6d4',
+          labelFn: () => `CLOB ${currentUpCents}¢/${currentDownCents}¢ (${realClobSource === 'clob_ws_live' ? 'WS' : (realClobSource === 'clob_api_live' ? 'API' : 'EST')})`
+        },
+        {
+          from: 1, to: 2, t: 0.35, speed: 0.0085, curveOffset: -46, color: '#c084fc',
+          labelFn: () => `MLP+XGB → P1 ${point1ModelConfPct.toFixed(1)}%`
+        },
+        {
+          from: 2, to: 4, t: 0.50, speed: 0.0080, curveOffset: 24, color: '#a855f7',
+          labelFn: () => `Laya-1: ${layaTrend}`
+        },
+        {
+          from: 3, to: 4, t: 0.64, speed: 0.0080, curveOffset: 38, color: '#60a5fa',
+          labelFn: () => `Laya-2: Kelly ${currentKellyFractionPct.toFixed(1)}%`
+        },
+        {
+          from: 4, to: 5, t: 0.78, speed: 0.0085, curveOffset: 44, color: '#f59e0b',
+          labelFn: () => {
+            const act = (latestOfficeDesk && latestOfficeDesk.qwen_brain && latestOfficeDesk.qwen_brain.action) || 'HOLD';
+            return `CIO: ${act} (${(latestOfficeDesk && latestOfficeDesk.qwen_brain && latestOfficeDesk.qwen_brain.latency_ms ? Math.round(latestOfficeDesk.qwen_brain.latency_ms) + 'ms' : 'JSON')})`;
+          }
+        },
+        {
+          from: 5, to: 6, t: 0.90, speed: 0.0085, curveOffset: 44, color: '#10b981',
+          labelFn: () => isLastMinuteLocked ? 'Bloqueo <60s' : (dual85Passed ? `Dual>85% ✔ TP/SL` : `P1/P2 • +${userTakeProfitPct}%/-${userStopLossPct}%`)
+        },
+        {
+          from: 6, to: 1, t: 0.14, speed: 0.0055, curveOffset: 76, color: '#34d399',
+          labelFn: () => `Feedback RL + SQLite WAL`
+        }
       ];
 
       function getSingleStars(w, h) {
-        const ag = (latestMa && latestMa.agents) ? latestMa.agents : {};
         const od = latestOfficeDesk || {};
         const l1c = od.laya_1 && od.laya_1.confidence_pct !== undefined ? Number(od.laya_1.confidence_pct) : point1ModelConfPct;
         const l2c = od.laya_2 && od.laya_2.confidence_pct !== undefined ? Number(od.laya_2.confidence_pct) : point2RiskConfPct;
         const qwc = od.qwen_brain && od.qwen_brain.confidence_pct !== undefined ? Number(od.qwen_brain.confidence_pct) : Math.min(point1ModelConfPct, point2RiskConfPct);
         const l1Tag = (od.laya_1 && od.laya_1.mode === 'llm_scouts') ? (od.laya_1.model || 'qwen3:1.7b') : 'Determ. <2ms';
-        const l2Tag = (od.laya_2 && od.laya_2.mode === 'llm_scouts') ? (od.laya_2.model || 'qwen3:1.7b') : 'L2 <2ms';
-        const cioTag = (od.qwen_brain && od.qwen_brain.model) ? od.qwen_brain.model : 'llama3.2:3b';
-        const cy = h * 0.40;
+        const cioTag = (od.qwen_brain && od.qwen_brain.model) ? od.qwen_brain.model : 'qwen3:4b';
+        const cioAct = (od.qwen_brain && od.qwen_brain.action) ? od.qwen_brain.action : 'HOLD';
+        const archTag = (latestRl && latestRl.architecture) ? 'MLP-Lags24+XGB' : 'MLP-Lags24+XGB';
+        const paperEq = Number(window.__lastPaperEquityUsdc || 50000);
+        const yTop = h * 0.27;
+        const yBot = h * 0.72;
         return [
           {
-            title: '1. Laya-1 (Señal)',
-            sub: `${l1Tag} • Conf: ${l1c.toFixed(1)}%`,
-            x: w * 0.14,
-            y: cy,
-            color: '#c084fc'
-          },
-          {
-            title: '2. Laya-2 (Riesgo L2)',
-            sub: `${l2Tag} • Conf: ${l2c.toFixed(1)}%`,
-            x: w * 0.38,
-            y: cy,
+            title: '1. Oráculos & CLOB L2',
+            sub: `$${liveSpotPrice ? Math.round(liveSpotPrice).toLocaleString('en-US') : '--'} • ${currentUpCents}¢/${currentDownCents}¢`,
+            x: w * 0.13,
+            y: yTop,
             color: '#38bdf8'
           },
           {
-            title: '3. Cerebro CIO',
-            sub: `${cioTag} • ${layaTrend} (${qwc.toFixed(1)}%)`,
-            x: w * 0.62,
-            y: cy,
-            color: isLastMinuteLocked ? '#ef4444' : '#f59e0b'
+            title: `2. ${archTag}`,
+            sub: `Fiab ${lastSyncCalibPct.toFixed(1)}% • Brier ${lastSyncBrierAfter.toFixed(3)}`,
+            x: w * 0.375,
+            y: yTop,
+            color: '#c084fc'
           },
           {
-            title: '4. Compliance CLOB',
-            sub: isLastMinuteLocked ? 'Bloqueado (<60s)' : `Banca: $${virtualBankroll.toFixed(2)}`,
-            x: w * 0.86,
-            y: cy,
-            color: '#10b981'
+            title: '3. Laya-1 (Señal 5m)',
+            sub: `${l1Tag} • Conf ${l1c.toFixed(1)}%`,
+            x: w * 0.625,
+            y: yTop,
+            color: '#a855f7'
+          },
+          {
+            title: '4. Laya-2 (CLOB/Kelly)',
+            sub: `Spr ${lastSyncSpreadPct.toFixed(2)}% • Conf ${l2c.toFixed(1)}%`,
+            x: w * 0.87,
+            y: yTop,
+            color: '#60a5fa'
+          },
+          {
+            title: '5. Cerebro CIO Qwen',
+            sub: `${cioTag} • ${cioAct} (${qwc.toFixed(1)}%)`,
+            x: w * 0.22,
+            y: yBot,
+            color: '#f59e0b'
+          },
+          {
+            title: '6. Barrera de Riesgo',
+            sub: isLastMinuteLocked ? `Bloqueado (${remainingWindowSec}s <60s)` : (dual85Passed ? `Dual>85% ✔ (${remainingWindowSec}s)` : `Espera • +${userTakeProfitPct}/-${userStopLossPct}%`),
+            x: w * 0.50,
+            y: yBot,
+            color: isLastMinuteLocked ? '#ef4444' : (dual85Passed ? '#10b981' : '#fbbf24')
+          },
+          {
+            title: '7. Paper & Vivo + SQLite',
+            sub: `Vivo $${virtualBankroll.toFixed(0)} • Paper $${Math.round(paperEq).toLocaleString('en-US')}`,
+            x: w * 0.78,
+            y: yBot,
+            color: '#34d399'
           }
         ];
       }
@@ -4643,6 +4802,15 @@
         const time = performance.now() * 0.0025;
 
         skyCtx.clearRect(0, 0, w, h);
+
+        bgFieldStars.forEach(bs => {
+          const alpha = 0.25 + 0.35 * ((Math.sin(time + bs.phase) + 1) * 0.5);
+          skyCtx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
+          skyCtx.beginPath();
+          skyCtx.arc(bs.fx * w, bs.fy * h, bs.r, 0, Math.PI * 2);
+          skyCtx.fill();
+        });
+
         const stars = getSingleStars(w, h);
 
         curvedPhotons.forEach(p => {
@@ -4654,7 +4822,7 @@
           };
 
           skyCtx.save();
-          skyCtx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+          skyCtx.strokeStyle = 'rgba(148, 163, 184, 0.20)';
           skyCtx.lineWidth = 1.2;
           skyCtx.setLineDash([4, 5]);
           skyCtx.beginPath();
@@ -4666,13 +4834,13 @@
           p.t += p.speed;
           if (p.t > 1.0) p.t = 0.0;
 
-          for (let k = 0; k < 12; k++) {
+          for (let k = 0; k < 10; k++) {
             const tk = Math.max(0, p.t - k * 0.008);
             const pt = bezierPt(sA, ctrl, sB, tk);
             skyCtx.fillStyle = p.color;
-            skyCtx.globalAlpha = (1 - k / 12) * 0.75;
+            skyCtx.globalAlpha = (1 - k / 10) * 0.72;
             skyCtx.beginPath();
-            skyCtx.arc(pt.x, pt.y, Math.max(1.2, 4.2 * (1 - k / 12)), 0, Math.PI * 2);
+            skyCtx.arc(pt.x, pt.y, Math.max(1.2, 3.8 * (1 - k / 10)), 0, Math.PI * 2);
             skyCtx.fill();
           }
           skyCtx.globalAlpha = 1.0;
@@ -4680,16 +4848,17 @@
           const head = bezierPt(sA, ctrl, sB, p.t);
           skyCtx.fillStyle = '#ffffff';
           skyCtx.beginPath();
-          skyCtx.arc(head.x, head.y, 4.5, 0, Math.PI * 2);
+          skyCtx.arc(head.x, head.y, 4.0, 0, Math.PI * 2);
           skyCtx.fill();
 
+          const liveLbl = typeof p.labelFn === 'function' ? p.labelFn() : (p.label || '');
           skyCtx.save();
-          skyCtx.font = 'bold 10.5px Inter, sans-serif';
-          const lblW = skyCtx.measureText(p.label).width + 14;
-          const lblH = 18;
-          const lblY = Math.max(14, Math.min(h - 14, head.y + (p.curveOffset < 0 ? -15 : 20)));
-          const lblX = Math.max(lblW / 2 + 8, Math.min(w - lblW / 2 - 8, head.x));
-          skyCtx.fillStyle = 'rgba(7, 11, 20, 0.88)';
+          skyCtx.font = 'bold 10px Inter, sans-serif';
+          const lblW = skyCtx.measureText(liveLbl).width + 12;
+          const lblH = 17;
+          const lblY = Math.max(13, Math.min(h - 13, head.y + (p.curveOffset < 0 ? -13 : 16)));
+          const lblX = Math.max(lblW / 2 + 6, Math.min(w - lblW / 2 - 6, head.x));
+          skyCtx.fillStyle = 'rgba(7, 11, 20, 0.90)';
           skyCtx.strokeStyle = p.color;
           skyCtx.lineWidth = 1;
           skyCtx.beginPath();
@@ -4699,43 +4868,44 @@
           skyCtx.fillStyle = p.color;
           skyCtx.textAlign = 'center';
           skyCtx.textBaseline = 'middle';
-          skyCtx.fillText(p.label, lblX, lblY + 0.5);
+          skyCtx.fillText(liveLbl, lblX, lblY + 0.5);
           skyCtx.restore();
         });
 
         stars.forEach((st, idx) => {
-          const pulse = 1 + 0.16 * Math.sin(time * 2 + idx);
-          const grad = skyCtx.createRadialGradient(st.x, st.y, 2, st.x, st.y, 36 * pulse);
+          const pulse = 1 + 0.14 * Math.sin(time * 2 + idx);
+          const grad = skyCtx.createRadialGradient(st.x, st.y, 2, st.x, st.y, 28 * pulse);
           grad.addColorStop(0, st.color);
           grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.14)');
           grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
           skyCtx.fillStyle = grad;
           skyCtx.beginPath();
-          skyCtx.arc(st.x, st.y, 36 * pulse, 0, Math.PI * 2);
+          skyCtx.arc(st.x, st.y, 28 * pulse, 0, Math.PI * 2);
           skyCtx.fill();
 
           skyCtx.strokeStyle = '#ffffff';
-          skyCtx.lineWidth = 1.5;
+          skyCtx.lineWidth = 1.4;
           skyCtx.beginPath();
-          skyCtx.moveTo(st.x - 13 * pulse, st.y);
-          skyCtx.lineTo(st.x + 13 * pulse, st.y);
-          skyCtx.moveTo(st.x, st.y - 13 * pulse);
-          skyCtx.lineTo(st.x, st.y + 13 * pulse);
+          skyCtx.moveTo(st.x - 10 * pulse, st.y);
+          skyCtx.lineTo(st.x + 10 * pulse, st.y);
+          skyCtx.moveTo(st.x, st.y - 10 * pulse);
+          skyCtx.lineTo(st.x, st.y + 10 * pulse);
           skyCtx.stroke();
 
           skyCtx.fillStyle = '#ffffff';
           skyCtx.beginPath();
-          skyCtx.arc(st.x, st.y, 5.2, 0, Math.PI * 2);
+          skyCtx.arc(st.x, st.y, 4.4, 0, Math.PI * 2);
           skyCtx.fill();
 
+          const safeX = Math.max(76, Math.min(w - 76, st.x));
           skyCtx.fillStyle = '#ffffff';
-          skyCtx.font = 'bold 12.5px Inter, sans-serif';
+          skyCtx.font = 'bold 11.5px Inter, sans-serif';
           skyCtx.textAlign = 'center';
-          skyCtx.fillText(st.title, st.x, st.y + 42);
+          skyCtx.fillText(st.title, safeX, st.y + 27);
 
           skyCtx.fillStyle = st.color;
-          skyCtx.font = '11px Consolas, monospace';
-          skyCtx.fillText(st.sub, st.x, st.y + 59);
+          skyCtx.font = '10.2px Consolas, monospace';
+          skyCtx.fillText(st.sub, safeX, st.y + 42);
         });
 
         requestAnimationFrame(animateConstellation);

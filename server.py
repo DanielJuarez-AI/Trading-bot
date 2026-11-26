@@ -73,12 +73,26 @@ POLY_5M_SYNC_CACHE = {
     "down_token_id": "",
     "up_cents": 50,
     "down_cents": 50,
+    "up_mid": 0.50,
+    "up_best_bid": None,
+    "up_best_ask": None,
+    "down_best_bid": None,
+    "down_best_ask": None,
+    "clob_spread": 0.015,
+    "clob_imbalance": 0.0,
+    "clob_depth_usd": 0.0,
+    "clob_source": "init",
+    "up_bids": [],
+    "up_asks": [],
+    "down_bids": [],
+    "down_asks": [],
     "end_date": "",
     "atomic_server_ms": 0,
     "pc_clock_drift_sec": 0.0,
     "remaining_window_sec": 180,
     "last_minute_locked": False,
 }
+_GAMMA_5M_META_CACHE = {"ts": 0.0, "slug": "", "meta": None}
 
 _SERVER_HTTP_SESSION_LOCK = threading.Lock()
 _SERVER_HTTP_SESSION = None
@@ -136,11 +150,79 @@ def atomic_now() -> float:
     return time.time() + ATOMIC_CLOCK_OFFSET_SEC
 
 
+def _fetch_clob_token_quote(token_id: str) -> dict | None:
+    """
+    Consulta la API pública del CLOB de Polymarket (`https://clob.polymarket.com`) en modo
+    solo lectura para obtener Best Bid, Best Ask, Midpoint, Spread, Imbalance y profundidad Top-5.
+    """
+    clean_tid = str(token_id or "").strip()
+    if not clean_tid:
+        return None
+    try:
+        book = http_get_json(f"https://clob.polymarket.com/book?token_id={clean_tid}", timeout=3)
+        bids = sorted(
+            [
+                {"price": round(float(b["price"]), 4), "size": round(float(b["size"]), 1)}
+                for b in (book.get("bids") or [])
+                if b.get("price") is not None and b.get("size") is not None
+            ],
+            key=lambda x: x["price"],
+            reverse=True,
+        )[:5]
+        asks = sorted(
+            [
+                {"price": round(float(a["price"]), 4), "size": round(float(a["size"]), 1)}
+                for a in (book.get("asks") or [])
+                if a.get("price") is not None and a.get("size") is not None
+            ],
+            key=lambda x: x["price"],
+        )[:5]
+        if bids and asks:
+            best_bid = bids[0]["price"]
+            best_ask = asks[0]["price"]
+            mid = round((best_bid + best_ask) / 2.0, 4)
+            spread = round(max(0.001, best_ask - best_bid), 4)
+            bv = sum(b["size"] for b in bids)
+            av = sum(a["size"] for a in asks)
+            depth_usd = round(sum(b["price"] * b["size"] for b in bids) + sum(a["price"] * a["size"] for a in asks), 2)
+            return {
+                "best_bid": best_bid,
+                "best_ask": best_ask,
+                "mid": mid,
+                "spread": spread,
+                "imbalance": round((bv - av) / (bv + av + 1e-8), 4),
+                "depth_usd": depth_usd,
+                "bids": bids,
+                "asks": asks,
+            }
+    except Exception:
+        pass
+
+    try:
+        mid_resp = http_get_json(f"https://clob.polymarket.com/midpoint?token_id={clean_tid}", timeout=2)
+        raw_mid = mid_resp.get("mid")
+        if raw_mid is not None:
+            mid = round(float(np.clip(float(raw_mid), 0.01, 0.99)), 4)
+            return {
+                "best_bid": round(max(0.01, mid - 0.005), 4),
+                "best_ask": round(min(0.99, mid + 0.005), 4),
+                "mid": mid,
+                "spread": 0.01,
+                "imbalance": 0.0,
+                "depth_usd": 0.0,
+                "bids": [],
+                "asks": [],
+            }
+    except Exception:
+        pass
+    return None
+
+
 def fetch_polymarket_5m_live_event(window_offset_sec: int = 0, custom_slug: str = ""):
     """
-    Consulta directamente el evento determinista de 5 minutos en Gamma API + CLOB
-    usando el tiempo UTC atómico real (corrigiendo cualquier desfase del reloj de Windows):
-    slug = btc-updown-5m-{window_start_timestamp}
+    Combina Gamma API (`https://gamma-api.polymarket.com`) para descubrir el evento 5m,
+    token IDs y Price To Beat, con CLOB API (`https://clob.polymarket.com`) para leer
+    cotizaciones reales Bid/Ask/Midpoint/L2 en modo solo lectura.
     """
     sync_atomic_clock()
     real_now_sec = int(atomic_now())
@@ -156,68 +238,159 @@ def fetch_polymarket_5m_live_event(window_offset_sec: int = 0, custom_slug: str 
     else:
         candidate_windows = [base_window_ts, base_window_ts - 300, base_window_ts + 300]
 
+    now_ts = time.time()
     for w_ts in candidate_windows:
         slug = f"btc-updown-5m-{w_ts}"
         url = f"https://gamma-api.polymarket.com/events?slug={slug}"
         try:
-            events = http_get_json(url, timeout=4)
-            if not events or not isinstance(events, list):
-                continue
-            ev = events[0]
-            ev_meta = ev.get("eventMetadata") or {}
-            if isinstance(ev_meta, str):
-                try:
-                    ev_meta = json.loads(ev_meta)
-                except Exception:
-                    ev_meta = {}
-
-            price_to_beat = (
-                ev_meta.get("priceToBeat")
-                or ev_meta.get("startPrice")
-                or ev.get("priceToBeat")
-                or ev.get("startPrice")
+            cached_meta = _GAMMA_5M_META_CACHE.get("meta")
+            use_cached_gamma = (
+                isinstance(cached_meta, dict)
+                and _GAMMA_5M_META_CACHE.get("slug") == slug
+                and (now_ts - float(_GAMMA_5M_META_CACHE.get("ts") or 0.0)) < 10.0
+                and cached_meta.get("price_to_beat") is not None
+                and cached_meta.get("up_token_id")
             )
-
-            markets = ev.get("markets") or []
-            up_token_id = ""
-            down_token_id = ""
-            up_cents = 50
-            down_cents = 50
-
-            if markets:
-                m0 = markets[0]
-                m_meta = m0.get("eventMetadata") or m0.get("metadata") or {}
-                if isinstance(m_meta, str):
+            if use_cached_gamma:
+                meta = dict(cached_meta)
+            else:
+                events = http_get_json(url, timeout=4)
+                if not events or not isinstance(events, list):
+                    continue
+                ev = events[0]
+                ev_meta = ev.get("eventMetadata") or {}
+                if isinstance(ev_meta, str):
                     try:
-                        m_meta = json.loads(m_meta)
+                        ev_meta = json.loads(ev_meta)
                     except Exception:
-                        m_meta = {}
-                if price_to_beat is None:
-                    price_to_beat = m_meta.get("priceToBeat") or m_meta.get("startPrice") or m0.get("priceToBeat")
+                        ev_meta = {}
 
-                raw_tokens = m0.get("clobTokenIds")
-                token_ids = json.loads(raw_tokens) if isinstance(raw_tokens, str) else (raw_tokens or [])
-                if len(token_ids) >= 2:
-                    up_token_id = str(token_ids[0])
-                    down_token_id = str(token_ids[1])
+                price_to_beat = (
+                    ev_meta.get("priceToBeat")
+                    or ev_meta.get("startPrice")
+                    or ev.get("priceToBeat")
+                    or ev.get("startPrice")
+                )
 
-                raw_prices = m0.get("outcomePrices")
-                prices = json.loads(raw_prices) if isinstance(raw_prices, str) else (raw_prices or [])
-                if len(prices) >= 2:
+                markets = ev.get("markets") or []
+                up_token_id = ""
+                down_token_id = ""
+                up_cents = 50
+                down_cents = 50
+
+                if markets:
+                    m0 = markets[0]
+                    m_meta = m0.get("eventMetadata") or m0.get("metadata") or {}
+                    if isinstance(m_meta, str):
+                        try:
+                            m_meta = json.loads(m_meta)
+                        except Exception:
+                            m_meta = {}
+                    if price_to_beat is None:
+                        price_to_beat = m_meta.get("priceToBeat") or m_meta.get("startPrice") or m0.get("priceToBeat")
+
+                    raw_tokens = m0.get("clobTokenIds")
+                    token_ids = json.loads(raw_tokens) if isinstance(raw_tokens, str) else (raw_tokens or [])
+                    if len(token_ids) >= 2:
+                        up_token_id = str(token_ids[0])
+                        down_token_id = str(token_ids[1])
+
+                    raw_prices = m0.get("outcomePrices")
+                    prices = json.loads(raw_prices) if isinstance(raw_prices, str) else (raw_prices or [])
+                    if len(prices) >= 2:
+                        try:
+                            up_p = float(prices[0])
+                            down_p = float(prices[1])
+                            up_cents = max(1, min(99, int(round(up_p * 100))))
+                            down_cents = max(1, min(99, int(round(down_p * 100))))
+                        except Exception:
+                            pass
+
+                ptb_val = None
+                if price_to_beat is not None:
                     try:
-                        up_p = float(prices[0])
-                        down_p = float(prices[1])
-                        up_cents = max(1, min(99, int(round(up_p * 100))))
-                        down_cents = max(1, min(99, int(round(down_p * 100))))
+                        ptb_val = round(float(price_to_beat), 2)
                     except Exception:
-                        pass
+                        ptb_val = None
 
-            ptb_val = None
-            if price_to_beat is not None:
-                try:
-                    ptb_val = round(float(price_to_beat), 2)
-                except Exception:
-                    ptb_val = None
+                meta = {
+                    "slug": slug,
+                    "title": ev.get("title") or f"Bitcoin Up or Down 5m ({slug})",
+                    "price_to_beat": ptb_val,
+                    "up_token_id": up_token_id,
+                    "down_token_id": down_token_id,
+                    "gamma_up_cents": up_cents,
+                    "gamma_down_cents": down_cents,
+                    "end_date": ev.get("endDate") or "",
+                }
+                _GAMMA_5M_META_CACHE["ts"] = now_ts
+                _GAMMA_5M_META_CACHE["slug"] = slug
+                _GAMMA_5M_META_CACHE["meta"] = dict(meta)
+
+            up_token_id = str(meta.get("up_token_id") or "")
+            down_token_id = str(meta.get("down_token_id") or "")
+            up_cents = int(meta.get("gamma_up_cents") or 50)
+            down_cents = int(meta.get("gamma_down_cents") or 50)
+            up_mid = round(up_cents / 100.0, 4)
+            up_best_bid = None
+            up_best_ask = None
+            down_best_bid = None
+            down_best_ask = None
+            clob_spread = 0.015
+            clob_imbalance = 0.0
+            clob_depth_usd = 0.0
+            up_bids = []
+            up_asks = []
+            down_bids = []
+            down_asks = []
+            clob_source = "gamma_outcome_prices"
+
+            # Lectura en vivo del libro y midpoint real desde CLOB API
+            up_q = _fetch_clob_token_quote(up_token_id)
+            down_q = _fetch_clob_token_quote(down_token_id)
+
+            if up_q is not None:
+                up_mid = float(up_q["mid"])
+                up_cents = max(1, min(99, int(round(up_mid * 100))))
+                up_best_bid = up_q["best_bid"]
+                up_best_ask = up_q["best_ask"]
+                clob_spread = float(up_q["spread"])
+                clob_imbalance = float(up_q["imbalance"])
+                clob_depth_usd = float(up_q["depth_usd"])
+                up_bids = up_q["bids"]
+                up_asks = up_q["asks"]
+                clob_source = "clob_api_live"
+
+            if down_q is not None:
+                down_mid = float(down_q["mid"])
+                down_cents = max(1, min(99, int(round(down_mid * 100))))
+                down_best_bid = down_q["best_bid"]
+                down_best_ask = down_q["best_ask"]
+                down_bids = down_q["bids"]
+                down_asks = down_q["asks"]
+                if clob_depth_usd <= 0.0:
+                    clob_depth_usd = float(down_q["depth_usd"])
+                clob_source = "clob_api_live"
+            elif up_q is not None:
+                down_cents = max(1, min(99, 100 - up_cents))
+                down_best_bid = round(max(0.01, 1.0 - float(up_best_ask or up_mid)), 4)
+                down_best_ask = round(min(0.99, 1.0 - float(up_best_bid or up_mid)), 4)
+
+            if up_q is not None and (up_bids or up_asks):
+                FAST_CACHE["book"] = {
+                    "mid": up_mid,
+                    "spread": clob_spread,
+                    "imbalance": clob_imbalance,
+                    "depth_usd": clob_depth_usd,
+                    "bids": up_bids,
+                    "asks": up_asks,
+                    "up_bids": up_bids,
+                    "up_asks": up_asks,
+                    "down_bids": down_bids,
+                    "down_asks": down_asks,
+                }
+                FAST_CACHE["book_ts"] = time.time()
+                FAST_CACHE["token_id"] = up_token_id
 
             atomic_ms = int(atomic_now() * 1000)
             rem_win_sec = max(0, (w_ts + 300) - int(atomic_ms // 1000))
@@ -225,13 +398,26 @@ def fetch_polymarket_5m_live_event(window_offset_sec: int = 0, custom_slug: str 
                 "ts": time.time(),
                 "window_ts": w_ts,
                 "slug": slug,
-                "title": ev.get("title") or f"Bitcoin Up or Down 5m ({slug})",
-                "price_to_beat": ptb_val,
+                "title": meta["title"],
+                "price_to_beat": meta["price_to_beat"],
                 "up_token_id": up_token_id,
                 "down_token_id": down_token_id,
                 "up_cents": up_cents,
                 "down_cents": down_cents,
-                "end_date": ev.get("endDate") or "",
+                "up_mid": up_mid,
+                "up_best_bid": up_best_bid,
+                "up_best_ask": up_best_ask,
+                "down_best_bid": down_best_bid,
+                "down_best_ask": down_best_ask,
+                "clob_spread": clob_spread,
+                "clob_imbalance": clob_imbalance,
+                "clob_depth_usd": clob_depth_usd,
+                "clob_source": clob_source,
+                "up_bids": up_bids,
+                "up_asks": up_asks,
+                "down_bids": down_bids,
+                "down_asks": down_asks,
+                "end_date": meta["end_date"],
                 "atomic_server_ms": atomic_ms,
                 "pc_clock_drift_sec": round(-ATOMIC_CLOCK_OFFSET_SEC, 2),
                 "remaining_window_sec": rem_win_sec,
@@ -828,6 +1014,8 @@ def train_and_evaluate_laya(
             "win_rate_pct": rl_out["win_rate_pct"],
             "reward_history": rl_out["reward_history"],
             "calibration_history": rl_out["calibration_history"],
+            "architecture": rl_out.get("architecture", RL_AGENT.architecture),
+            "feature_dim": rl_out.get("feature_dim", RL_AGENT.input_dim),
         },
         "multi_agent": {
             "agents": orch_result["agents"],
@@ -840,6 +1028,12 @@ def train_and_evaluate_laya(
 
 
 class LayaDashboardHandler(BaseHTTPRequestHandler):
+    def _safe_write_bytes(self, data: bytes) -> None:
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
     def _send_json(self, payload, status=200, set_session_cookie=False):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -854,7 +1048,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
             )
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self._safe_write_bytes(body)
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -887,8 +1081,12 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
         klines = FAST_CACHE.get("klines") or fetch_closed_btc_5m_candles(limit=100)
         FAST_CACHE["klines"] = klines
         FAST_CACHE["ts"] = time.time()
-        up_cents = POLY_5M_SYNC_CACHE.get("up_cents") or 51
-        poly_prob = float(np.clip(up_cents / 100.0, 0.05, 0.95))
+        up_mid = POLY_5M_SYNC_CACHE.get("up_mid")
+        if up_mid is not None and float(up_mid) > 0.0:
+            raw_prob = float(up_mid)
+        else:
+            raw_prob = float(POLY_5M_SYNC_CACHE.get("up_cents") or 51) / 100.0
+        poly_prob = float(np.clip(raw_prob, 0.05, 0.95))
         return klines, poly_prob
 
     def _get_current_book_metrics(self, poly_prob: float = 0.50):
@@ -911,7 +1109,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
             )
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
-            self.wfile.write(content)
+            self._safe_write_bytes(content)
             return
 
         if path == "/api/docs":
@@ -920,7 +1118,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                     "openapi": "3.1.0",
                     "info": {
                         "title": "Laya Polymarket AI Financial Agent API",
-                        "version": "1.6.0",
+                        "version": "1.8.0",
                         "description": "API del Agente de IA Financiero para Polymarket BTC 5m (Ollama Local con Gateway Privado, Motor de Riesgo Determinista, Simulador Paper $50,000 USDC y Persistencia SQLite).",
                     },
                     "security_architecture": {

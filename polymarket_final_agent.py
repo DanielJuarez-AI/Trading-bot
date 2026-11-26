@@ -1034,7 +1034,7 @@ class PolymarketFinalAgentEngine:
                 resp = self._http_session.get(
                     f"{clob_base}/book",
                     params={"token_id": clean_tid},
-                    headers={"Accept": "application/json", "User-Agent": "Laya-Polymarket/1.6.0"},
+                    headers={"Accept": "application/json", "User-Agent": "Laya-Polymarket/1.8.0"},
                     timeout=2.0,
                 )
                 resp.raise_for_status()
