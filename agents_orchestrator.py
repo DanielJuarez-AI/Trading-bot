@@ -361,6 +361,23 @@ class ExecutionAuditorAgent:
             "feedback_signal": feedback_msg,
         }
 
+    def reset_account(self, initial_bankroll: float = 1000.0) -> Dict[str, Any]:
+        """Restaura la banca del auditor de ejecución a $1,000.00 limpios y persiste estado."""
+        self.bankroll_usd = float(initial_bankroll)
+        self.cumulative_pnl_usd = 0.0
+        self.executed_trades = 0
+        self.vetoed_trades = 0
+        self.winning_trades = 0
+        self.last_processed_ts = 0
+        self.save_state()
+        return {
+            "bankroll_usd": self.bankroll_usd,
+            "cumulative_pnl_usd": self.cumulative_pnl_usd,
+            "executed_trades": self.executed_trades,
+            "vetoed_trades": self.vetoed_trades,
+            "winning_trades": self.winning_trades,
+        }
+
     def save_state(self) -> None:
         try:
             os.makedirs(CHECKPOINT_DIR, exist_ok=True)

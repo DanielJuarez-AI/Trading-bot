@@ -51,6 +51,16 @@ FAST_CACHE = {"ts": 0.0, "book_ts": 0.0, "token_id": "", "klines": None, "poly_h
 _COMPARE_CACHE_LOCK = threading.Lock()
 _COMPARE_CACHE = {"ts": 0.0, "key": "", "data": None}
 _COMPARE_CACHE_TTL_SEC = 5.0
+
+
+def _reset_live_simulator_accounts(initial_bankroll: float = 1000.0) -> dict:
+    """Reinicia cuentas simuladas de $1,000 e invalida el caché de /api/compare."""
+    LIVE_BET_ENGINE.reset_account()
+    exec_state = ORCHESTRATOR.executor.reset_account(initial_bankroll=initial_bankroll)
+    with _COMPARE_CACHE_LOCK:
+        _COMPARE_CACHE["ts"] = 0.0
+        _COMPARE_CACHE["data"] = None
+    return exec_state
 ATOMIC_CLOCK_OFFSET_SEC = 0.0
 LAST_ATOMIC_SYNC_TS = 0.0
 POLY_5M_SYNC_CACHE = {
@@ -438,7 +448,7 @@ def get_live_clob_book_metrics(poly_prob: float = 0.50) -> dict:
     return _default_fallback_book(float(np.clip(poly_prob, 0.05, 0.95)), 0.015)
 
 
-def fetch_btc_5m_klines(limit: int = 96):
+def fetch_btc_5m_klines(limit: int = 100):
     url = f"https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=5m&limit={limit}"
     try:
         return http_get_json(url)
@@ -465,6 +475,25 @@ def fetch_btc_5m_klines(limit: int = 96):
             klines.append([t_open, o_p, h_p, l_p, c_p, vol, t_open + 299999, 0, 100, t_buy, 0, 0])
             price = c_p
         return klines
+
+
+def fetch_closed_btc_5m_candles(limit: int = 100) -> list:
+    """
+    Obtiene exactamente las últimas `limit` velas CERRADAS de 5 minutos de BTC,
+    descartando la vela aún abierta en curso para entrenar el RL sin datos incompletos.
+    """
+    sync_atomic_clock()
+    raw = fetch_btc_5m_klines(limit=limit + 1)
+    now_ms = int(atomic_now() * 1000)
+    closed = []
+    for k in raw:
+        t_open_ms = int(k[0]) if int(k[0]) > 10_000_000_000 else int(k[0]) * 1000
+        t_close_ms = int(k[6]) if len(k) > 6 and int(k[6]) > 10_000_000_000 else (t_open_ms + 299999)
+        if t_close_ms <= now_ms:
+            closed.append(k)
+    if len(closed) < limit and len(raw) > limit:
+        closed = raw[:-1]
+    return (closed or raw)[-limit:]
 
 
 def train_and_evaluate_laya(
@@ -577,15 +606,16 @@ def train_and_evaluate_laya(
             s_i = np.maximum(c_std, 1e-6)
         X_states[i] = np.clip((X_raw[i] - m_i) / s_i, -5.0, 5.0)
 
-    # Objetivo y umbral causal de volatilidad (percentil 62 sobre pasado acumulado)
-    vol_62th_series = np.zeros(n, dtype=np.float64)
+    # Objetivo y umbral causal de volatilidad (percentil 60 con persistencia suavizada a 2 velas)
+    vol_60th_series = np.zeros(n, dtype=np.float64)
     for i in range(n):
         hist_slice = parkinson_vol[max(0, i - 36) : i + 1]
-        vol_62th_series[i] = np.percentile(hist_slice, 62) if len(hist_slice) >= 5 else float(np.mean(hist_slice))
-    vol_62th = float(vol_62th_series[-1])
+        vol_60th_series[i] = np.percentile(hist_slice, 60) if len(hist_slice) >= 5 else float(np.mean(hist_slice))
+    vol_62th = float(vol_60th_series[-1])
     next_vol = np.roll(parkinson_vol, -1)
     next_vol[-1] = parkinson_vol[-1]
-    y_true_high_vol = (next_vol >= vol_62th_series).astype(np.float64)
+    smoothed_next_vol = 0.65 * next_vol + 0.35 * parkinson_vol
+    y_true_high_vol = (smoothed_next_vol >= vol_60th_series).astype(np.float64)
 
     # Control de sobre-entrenamiento RL: en la misma vela cerrada corre inferencia pura (0 épocas)
     latest_candle_ts = int(open_times[-1])
@@ -854,7 +884,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
         return FINAL_AGENT.verify_control_auth(None, endpoint_label)
 
     def _get_current_klines_and_poly_prob(self):
-        klines = FAST_CACHE.get("klines") or fetch_btc_5m_klines(limit=96)
+        klines = FAST_CACHE.get("klines") or fetch_closed_btc_5m_candles(limit=100)
         FAST_CACHE["klines"] = klines
         FAST_CACHE["ts"] = time.time()
         up_cents = POLY_5M_SYNC_CACHE.get("up_cents") or 51
@@ -890,7 +920,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                     "openapi": "3.1.0",
                     "info": {
                         "title": "Laya Polymarket AI Financial Agent API",
-                        "version": "1.3.0",
+                        "version": "1.6.0",
                         "description": "API del Agente de IA Financiero para Polymarket BTC 5m (Ollama Local con Gateway Privado, Motor de Riesgo Determinista, Simulador Paper $50,000 USDC y Persistencia SQLite).",
                     },
                     "security_architecture": {
@@ -971,7 +1001,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
 
         if path in ("/api/compare", "/api/rl_boost", "/api/bet_now", "/api/settle_now", "/api/reset_bankroll"):
             if path == "/api/reset_bankroll":
-                LIVE_BET_ENGINE.reset_account()
+                _reset_live_simulator_accounts(1000.0)
 
             token_id = query.get("token_id", [""])[0]
             raw_th = query.get("threshold", [None])[0]
@@ -1022,7 +1052,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                     if token_id
                     else _default_fallback_book(0.5, 0.015)
                 )
-                klines = fetch_btc_5m_klines(limit=96)
+                klines = fetch_closed_btc_5m_candles(limit=100)
                 FAST_CACHE["ts"] = now_ts
                 FAST_CACHE["token_id"] = token_id
                 FAST_CACHE["poly_hist"] = poly_hist
@@ -1085,6 +1115,18 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
             self._send_json(res, status=200 if res.get("ok") else 400)
             return
 
+        if path == "/api/reset_bankroll":
+            exec_state = _reset_live_simulator_accounts(1000.0)
+            self._send_json(
+                {
+                    "ok": True,
+                    "bankroll_usd": LIVE_BET_ENGINE.bankroll_usd,
+                    "executor": exec_state,
+                    "message": "Capital simulador restaurado a $1,000.00 USD.",
+                }
+            )
+            return
+
         if path == "/api/final_agent/control":
             ok_auth, auth_msg = self._authenticate_protected_request("/api/final_agent/control")
             if not ok_auth:
@@ -1093,8 +1135,34 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
             action = str(body.get("action", "START")).upper()
             liquidate = bool(body.get("liquidate_on_stop", False))
             if action == "RESET":
-                state = FINAL_AGENT.db.reset_portfolio(clear_replay=False)
-                self._send_json({"ok": True, "status": state["status"], "message": "Portafolio Paper restaurado a $50,000.00 USDC.", "state": state})
+                state = FINAL_AGENT.reset_paper_capital(clear_live_history=True)
+                if bool(body.get("reset_all", False)):
+                    _reset_live_simulator_accounts(1000.0)
+                self._send_json(
+                    {
+                        "ok": True,
+                        "status": state["status"],
+                        "message": "Portafolio Paper restaurado a $50,000.00 USDC.",
+                        "state": state,
+                        "risk_config": dict(FINAL_AGENT.risk_config),
+                    }
+                )
+                return
+            if action == "SET_RISK_PARAMS" or "stake_capital_pct" in body or "stop_loss_per_trade_pct" in body or "take_profit_per_trade_pct" in body:
+                ok_r, msg_r, new_rcfg = FINAL_AGENT.set_stake_and_risk_bounds(
+                    stake_capital_pct=body.get("stake_capital_pct"),
+                    stop_loss_per_trade_pct=body.get("stop_loss_per_trade_pct"),
+                    take_profit_per_trade_pct=body.get("take_profit_per_trade_pct"),
+                )
+                self._send_json(
+                    {
+                        "ok": ok_r,
+                        "message": msg_r,
+                        "risk_config": new_rcfg,
+                        "state": FINAL_AGENT.db.get_state(),
+                    },
+                    status=200 if ok_r else 400,
+                )
                 return
             res = FINAL_AGENT.set_human_control(action=action, liquidate_on_stop=liquidate)
             self._send_json(res)
@@ -1181,13 +1249,90 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
         pass
 
 
+def run_startup_rl_100_candles(epochs: int = 60) -> dict:
+    """
+    Ejecuta el entrenamiento por refuerzo inicial (LayaRLAgent) al arrancar el programa
+    usando exactamente las últimas 100 velas cerradas de 5 minutos de BTC + datos Polymarket.
+    """
+    t0 = time.perf_counter()
+    klines_100 = fetch_closed_btc_5m_candles(limit=100)
+
+    markets = CACHED_MARKETS or fetch_active_btc_markets()
+    token_id = ""
+    market_question = "Bitcoin 5m Volatility Market"
+    if markets:
+        token_id = str(markets[0].get("token_id") or "")
+        market_question = str(markets[0].get("question") or market_question)
+
+    poly_hist = []
+    if token_id:
+        try:
+            poly_hist = fetch_polymarket_history(token_id)
+        except Exception:
+            poly_hist = []
+
+    book_metrics = (
+        fetch_polymarket_book(token_id)
+        if token_id
+        else _default_fallback_book(0.5, 0.015)
+    )
+    now_ts = time.time()
+    FAST_CACHE["ts"] = now_ts
+    FAST_CACHE["book_ts"] = now_ts
+    FAST_CACHE["token_id"] = token_id
+    FAST_CACHE["poly_hist"] = poly_hist
+    FAST_CACHE["book"] = book_metrics
+    FAST_CACHE["klines"] = klines_100
+
+    result = train_and_evaluate_laya(
+        klines=klines_100,
+        poly_history=poly_hist,
+        book_metrics=book_metrics,
+        market_question=market_question,
+        token_id=token_id,
+        threshold=None,
+        rl_epochs=max(15, int(epochs)),
+        force_open_bet=False,
+        force_settle_bet=False,
+    )
+    result["token_id"] = token_id
+    result["poly_5m_sync"] = POLY_5M_SYNC_CACHE
+
+    with _COMPARE_CACHE_LOCK:
+        _COMPARE_CACHE["ts"] = time.time()
+        _COMPARE_CACHE["key"] = ":None"
+        _COMPARE_CACHE["data"] = result
+
+    rl_info = result.get("rl", {})
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    print(
+        f"[Startup RL] Entrenamiento inicial completado con {len(klines_100)} velas cerradas de 5m en {elapsed_ms} ms "
+        f"| Episodios: {rl_info.get('episodes_trained')} | Fiabilidad: {rl_info.get('calibration_index_pct')}% "
+        f"| Umbral: {rl_info.get('optimal_threshold')}",
+        flush=True,
+    )
+    return {
+        "ok": True,
+        "candles_used": len(klines_100),
+        "elapsed_ms": elapsed_ms,
+        "rl": rl_info,
+        "token_id": token_id,
+    }
+
+
 def _bootstrap_and_schedule_final_agent():
     """
-    Inicializa los datos de mercado y ejecuta periódicamente el ciclo en vivo del agente
-    sobre cada nueva vela cerrada de 5m.
+    Al iniciar el servidor:
+    1. Entrena LayaRLAgent con las últimas 100 velas cerradas de 5 minutos.
+    2. Ejecuta el ciclo inicial y programa ciclos periódicos sobre cada nueva vela cerrada de 5m.
     """
     try:
-        klines = fetch_btc_5m_klines(limit=96)
+        run_startup_rl_100_candles(epochs=60)
+    except Exception as exc:
+        print(f"[Aviso] Entrenamiento RL inicial 100 velas: {exc}")
+
+    try:
+        klines = FAST_CACHE.get("klines") or fetch_closed_btc_5m_candles(limit=100)
         FAST_CACHE["klines"] = klines
         FAST_CACHE["ts"] = time.time()
         up_cents = POLY_5M_SYNC_CACHE.get("up_cents") or 51
@@ -1209,7 +1354,9 @@ def _bootstrap_and_schedule_final_agent():
         try:
             state = FINAL_AGENT.db.get_state()
             if state.get("status") == "RUNNING":
-                klines = fetch_btc_5m_klines(limit=96)
+                klines = fetch_closed_btc_5m_candles(limit=100)
+                FAST_CACHE["klines"] = klines
+                FAST_CACHE["ts"] = time.time()
                 up_cents = POLY_5M_SYNC_CACHE.get("up_cents") or 51
                 poly_prob = float(np.clip(up_cents / 100.0, 0.05, 0.95))
                 book_metrics = get_live_clob_book_metrics(poly_prob=poly_prob)

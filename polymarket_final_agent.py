@@ -294,11 +294,26 @@ class PolymarketFinalAgentEngine:
 
         state_now = self.db.get_state()
         pos_shares_now = float(state_now.get("position_shares", 0.0))
+        pos_side_now = str(state_now.get("position_side", "FLAT")).upper()
         avg_entry_now = float(state_now.get("avg_entry_prob", 0.0))
+        mark_prob_now = round(
+            float(np.clip(1.0 - poly_clob_prob if pos_side_now == "DOWN" else poly_clob_prob, 0.02, 0.98)),
+            4,
+        )
+        stop_loss_pct = float(self.risk_config.get("stop_loss_per_trade_pct", 12.0))
+        take_profit_pct = float(self.risk_config.get("take_profit_per_trade_pct", 12.0))
+        floating_roi_pct = 0.0
+        stop_loss_triggered = False
+        take_profit_triggered = False
+        if pos_shares_now > 0 and avg_entry_now > 0.0:
+            floating_roi_pct = ((mark_prob_now - avg_entry_now) / max(0.01, avg_entry_now)) * 100.0
+            stop_loss_triggered = bool(floating_roi_pct <= -abs(stop_loss_pct))
+            take_profit_triggered = bool(floating_roi_pct >= abs(take_profit_pct))
 
         opt_th = float(self.rl_agent.optimal_threshold)
         if pos_shares_now > 0 and (
-            poly_clob_prob > avg_entry_now + 0.002
+            stop_loss_triggered
+            or take_profit_triggered
             or forecast_poly_prob < poly_clob_prob - 0.005
             or latest_conf < 0.50
         ):
@@ -377,6 +392,11 @@ class PolymarketFinalAgentEngine:
             "point2_risk_confidence_pct": point2_risk_confidence_pct,
             "dual_85_passed": dual_85_passed,
             "dual_85_signal": dual_85_signal,
+            "stop_loss_per_trade_pct": round(stop_loss_pct, 2),
+            "take_profit_per_trade_pct": round(take_profit_pct, 2),
+            "floating_roi_pct": round(floating_roi_pct, 2),
+            "stop_loss_triggered": stop_loss_triggered,
+            "take_profit_triggered": take_profit_triggered,
             "optimal_threshold": round(opt_th, 4),
             "model_version": self.model_contract.get("model_version", "1.0.0"),
             "scaler_version": self.scaler_config.get("version", "1.0.0"),
@@ -420,10 +440,12 @@ class PolymarketFinalAgentEngine:
         max_exposure_pct = float(self.risk_config.get("max_exposure_pct", 20.0))
         max_daily_loss_usdc = float(self.risk_config.get("max_daily_loss_usdc", 2500.0))
         max_data_age_sec = float(self.risk_config.get("max_data_age_sec", 360.0))
+        stake_pct = float(self.risk_config.get("stake_capital_pct", 5.0))
+        computed_pct_order_usdc = round(max(10.0, total_equity * (stake_pct / 100.0)), 2)
         default_order_usdc = float(
             requested_order_usdc
             if requested_order_usdc is not None
-            else self.risk_config.get("default_order_size_usdc", 2500.0)
+            else (computed_pct_order_usdc if "stake_capital_pct" in self.risk_config else self.risk_config.get("default_order_size_usdc", 2500.0))
         )
         min_order_usdc = float(self.risk_config.get("min_order_usdc", 10.0))
         min_shares = float(self.risk_config.get("min_shares", 1.0))
@@ -1012,7 +1034,7 @@ class PolymarketFinalAgentEngine:
                 resp = self._http_session.get(
                     f"{clob_base}/book",
                     params={"token_id": clean_tid},
-                    headers={"Accept": "application/json", "User-Agent": "Laya-Polymarket/1.3.0"},
+                    headers={"Accept": "application/json", "User-Agent": "Laya-Polymarket/1.6.0"},
                     timeout=2.0,
                 )
                 resp.raise_for_status()
@@ -1121,10 +1143,11 @@ class PolymarketFinalAgentEngine:
         )
 
         current_state = self.db.get_state()
+        stake_pct = float(self.risk_config.get("stake_capital_pct", 5.0))
         default_req_usdc = float(
             requested_order_usdc
             if requested_order_usdc is not None
-            else self.risk_config.get("default_order_size_usdc", 2500.0)
+            else round(float(current_state.get("total_equity_usdc", 50000.0)) * (stake_pct / 100.0), 2)
         )
         clob_l2 = self.fetch_or_get_cached_clob_l2(
             poly_clob_prob=clean_poly_prob,
@@ -1179,7 +1202,7 @@ class PolymarketFinalAgentEngine:
         llm_action = proposal["action"]
         llm_justification = proposal["justification"]
 
-        # Paso 5: Aplicar controles deterministas de riesgo (incluyendo >85% dual, cierre anticipado por ganancia y bloqueo <60s)
+        # Paso 5: Aplicar controles deterministas de riesgo (incluyendo >85% dual, Stop-Loss acotado, take-profit y bloqueo <60s)
         effective_action = llm_action
         pos_shares_open = float(current_state.get("position_shares", 0.0))
         avg_entry_open = float(current_state.get("avg_entry_prob", 0.0))
@@ -1188,8 +1211,19 @@ class PolymarketFinalAgentEngine:
             float(np.clip(1.0 - clean_poly_prob if open_side_for_eval == "DOWN" else clean_poly_prob, 0.02, 0.98)),
             4,
         )
+        stop_loss_pct = float(self.risk_config.get("stop_loss_per_trade_pct", 12.0))
+        take_profit_pct = float(self.risk_config.get("take_profit_per_trade_pct", 12.0))
+        open_roi_pct = 0.0
+        stop_loss_hit = False
+        take_profit_hit = False
+        if pos_shares_open > 0 and avg_entry_open > 0.0:
+            open_roi_pct = ((mark_prob_for_eval - avg_entry_open) / max(0.01, avg_entry_open)) * 100.0
+            stop_loss_hit = bool(open_roi_pct <= -abs(stop_loss_pct))
+            take_profit_hit = bool(open_roi_pct >= abs(take_profit_pct))
+
         if pos_shares_open > 0 and (
-            mark_prob_for_eval > avg_entry_open + 0.002
+            stop_loss_hit
+            or take_profit_hit
             or step2_forecast.get("model_signal") == "SELL"
         ):
             effective_action = "SELL"
@@ -1203,11 +1237,25 @@ class PolymarketFinalAgentEngine:
             mode=mode,
             poly_clob_prob=mark_prob_for_eval,
             data_age_sec=data_age_sec,
-            requested_order_usdc=requested_order_usdc,
+            requested_order_usdc=requested_order_usdc if requested_order_usdc is not None else default_req_usdc,
             remaining_window_sec=effective_rem_sec,
             point1_conf_pct=step2_forecast["point1_model_confidence_pct"],
             point2_conf_pct=step2_forecast["point2_risk_confidence_pct"],
         )
+        risk_eval["stop_loss_triggered"] = stop_loss_hit
+        risk_eval["take_profit_triggered"] = take_profit_hit
+        if stop_loss_hit and risk_eval.get("final_action") == "SELL":
+            risk_eval["risk_status"] = "STOP_LOSS_TRIGGERED"
+            risk_eval["reason"] = (
+                f"Stop-Loss determinista activado ({open_roi_pct:.2f}% <= -{stop_loss_pct:.1f}%). "
+                f"Venta inmediata de {pos_shares_open:.2f} shares [{open_side_for_eval}] para acotar pérdida."
+            )
+        elif take_profit_hit and risk_eval.get("final_action") == "SELL":
+            risk_eval["risk_status"] = "TAKE_PROFIT_TRIGGERED"
+            risk_eval["reason"] = (
+                f"Take-Profit determinista alcanzado ({open_roi_pct:+.2f}% >= +{take_profit_pct:.1f}%). "
+                f"Venta de {pos_shares_open:.2f} shares [{open_side_for_eval}] para asegurar ganancia."
+            )
 
         # Marcar vela cerrada como procesada (Idempotencia)
         self.db.mark_candle_processed(
@@ -1391,6 +1439,80 @@ class PolymarketFinalAgentEngine:
             return {"ok": True, "status": "STOPPED", "message": msg, "state": new_state}
 
         return {"ok": False, "message": f"Acción de control '{action}' no reconocida.", "state": state}
+
+    def set_stake_and_risk_bounds(
+        self,
+        stake_capital_pct: Optional[float] = None,
+        stop_loss_per_trade_pct: Optional[float] = None,
+        take_profit_per_trade_pct: Optional[float] = None,
+    ) -> Tuple[bool, str, Dict[str, Any]]:
+        """
+        Actualiza el porcentaje del capital a apostar por operación y las cotas Stop-Loss / Take-Profit
+        respetando los límites duros deterministas (sin apalancamiento, <= max_exposure_pct).
+        """
+        state = self.db.get_state()
+        total_eq = float(state.get("total_equity_usdc", self.risk_config.get("initial_capital_usdc", 50000.0)))
+        min_pct = float(self.risk_config.get("min_stake_capital_pct", 0.5))
+        max_pct = min(
+            float(self.risk_config.get("max_exposure_pct", 20.0)),
+            float(self.risk_config.get("max_stake_capital_pct", 20.0)),
+        )
+        msgs: List[str] = []
+
+        if stake_capital_pct is not None:
+            try:
+                raw_pct = float(stake_capital_pct)
+            except (TypeError, ValueError):
+                return False, "Porcentaje de capital inválido.", dict(self.risk_config)
+            clamped_pct = round(float(np.clip(raw_pct, min_pct, max_pct)), 2)
+            order_usdc = round(max(float(self.risk_config.get("min_order_usdc", 10.0)), total_eq * (clamped_pct / 100.0)), 2)
+            self.risk_config["stake_capital_pct"] = clamped_pct
+            self.risk_config["default_order_size_usdc"] = order_usdc
+            msgs.append(f"Stake: {clamped_pct:.2f}% del capital (${order_usdc:,.2f} USDC)")
+
+        if stop_loss_per_trade_pct is not None:
+            try:
+                raw_sl = float(stop_loss_per_trade_pct)
+            except (TypeError, ValueError):
+                return False, "Porcentaje de Stop-Loss inválido.", dict(self.risk_config)
+            clamped_sl = round(float(np.clip(raw_sl, 2.0, 35.0)), 2)
+            self.risk_config["stop_loss_per_trade_pct"] = clamped_sl
+            msgs.append(f"Stop-Loss máx/trade: -{clamped_sl:.1f}%")
+
+        if take_profit_per_trade_pct is not None:
+            try:
+                raw_tp = float(take_profit_per_trade_pct)
+            except (TypeError, ValueError):
+                return False, "Porcentaje de Take-Profit inválido.", dict(self.risk_config)
+            clamped_tp = round(float(np.clip(raw_tp, 1.0, 100.0)), 2)
+            self.risk_config["take_profit_per_trade_pct"] = clamped_tp
+            msgs.append(f"Take-Profit/trade: +{clamped_tp:.1f}%")
+
+        if not msgs:
+            return False, "Especifica stake_capital_pct, stop_loss_per_trade_pct o take_profit_per_trade_pct.", dict(self.risk_config)
+
+        return True, " | ".join(msgs), dict(self.risk_config)
+
+    def reset_paper_capital(self, clear_live_history: bool = True) -> Dict[str, Any]:
+        """
+        Restaura el capital del portafolio Paper a $50,000.00 USDC, recalcula el tamaño
+        de orden según el % declarado y sincroniza last_cycle_report para la UI.
+        """
+        state = self.db.reset_portfolio(clear_replay=False, clear_live_history=clear_live_history)
+        stake_pct = float(self.risk_config.get("stake_capital_pct", 5.0))
+        self.risk_config["default_order_size_usdc"] = round(
+            float(state.get("total_equity_usdc", 50000.0)) * (stake_pct / 100.0), 2
+        )
+        if isinstance(self.last_cycle_report, dict):
+            self.last_cycle_report["state"] = dict(state)
+            self.last_cycle_report["risk"] = {
+                "approved": True,
+                "risk_status": "OK_RESET",
+                "reason": "Portafolio Paper restaurado a $50,000.00 USDC.",
+                "final_action": "HOLD",
+                "order_usdc": 0.0,
+            }
+        return state
 
     def attempt_real_polymarket_order_block(self) -> Dict[str, Any]:
         """

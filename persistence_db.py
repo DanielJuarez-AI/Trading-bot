@@ -515,11 +515,23 @@ class PolymarketSQLitePersistence:
                 ).fetchall()
             return list(reversed([dict(r) for r in rows]))
 
-    def reset_portfolio(self, clear_replay: bool = False) -> Dict[str, Any]:
+    def reset_portfolio(self, clear_replay: bool = False, clear_live_history: bool = False) -> Dict[str, Any]:
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        extra_set = (
+            ", last_candle_ts = 0, last_candle_iso = '', total_cycles = 0, "
+            "executed_orders_count = 0, rejected_orders_count = 0"
+            if clear_live_history
+            else ""
+        )
+        modes_to_clear = []
+        if clear_live_history:
+            modes_to_clear.append("LIVE")
+        if clear_replay:
+            modes_to_clear.append("REPLAY")
+
         with self._lock, self._connect() as conn:
             conn.execute(
-                """
+                f"""
                 UPDATE agent_state SET
                     status = 'RUNNING',
                     cash_usdc = ?,
@@ -530,19 +542,18 @@ class PolymarketSQLitePersistence:
                     realized_pnl_usdc = 0.0,
                     daily_pnl_usdc = 0.0,
                     peak_equity_usdc = ?,
-                    max_drawdown_pct = 0.0,
+                    max_drawdown_pct = 0.0{extra_set},
                     updated_at = ?
                 WHERE id = 1
                 """,
                 (self.initial_capital, self.initial_capital, now_iso),
             )
-            if clear_replay:
-                conn.execute("DELETE FROM processed_candles WHERE mode = 'REPLAY'")
-                conn.execute("DELETE FROM agent_decisions WHERE mode = 'REPLAY'")
-                conn.execute("DELETE FROM paper_orders WHERE mode = 'REPLAY'")
-                conn.execute("DELETE FROM portfolio_snapshots WHERE mode = 'REPLAY'")
+            for mode_name in modes_to_clear:
+                for tbl in ("processed_candles", "agent_decisions", "paper_orders", "portfolio_snapshots"):
+                    conn.execute(f"DELETE FROM {tbl} WHERE mode = ?", (mode_name,))
+                prefix = f"{mode_name}:"
                 self._processed_candles_cache = {
-                    k for k in self._processed_candles_cache if not k.startswith("REPLAY:")
+                    k for k in self._processed_candles_cache if not k.startswith(prefix)
                 }
             conn.commit()
             self._state_cache = None
