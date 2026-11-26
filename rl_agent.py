@@ -75,7 +75,8 @@ class LayaRLAgent:
         """
         z1 = X @ self.W1_actor + self.b1_actor
         a1 = self._gelu(z1)
-        logits = (a1 @ self.W2_actor + self.b2_actor) / max(0.25, self.temperature)
+        raw_logits = np.clip(a1 @ self.W2_actor + self.b2_actor, -4.5, 4.5)
+        logits = raw_logits / max(0.25, self.temperature)
         probs = self._sigmoid(logits)
         return probs, z1, a1
 
@@ -217,8 +218,29 @@ class LayaRLAgent:
                 "calibration_history": self.confidence_calibration_history,
             }
 
+        # Desaturación automática si el checkpoint heredado presenta pesos saturados en 0/1
+        if brier_before > 0.28 and float(np.std(p_before_flat)) > 0.38:
+            rng_reset = np.random.default_rng(int(time.time() * 1000) % 100000)
+            self.W1_actor = rng_reset.normal(0.0, 0.22, self.W1_actor.shape)
+            self.b1_actor = np.zeros_like(self.b1_actor)
+            self.W2_actor = rng_reset.normal(0.0, 0.22, self.W2_actor.shape)
+            self.b2_actor = np.zeros_like(self.b2_actor)
+            self.W1_critic = rng_reset.normal(0.0, 0.22, self.W1_critic.shape)
+            self.b1_critic = np.zeros_like(self.b1_critic)
+            self.W2_critic = rng_reset.normal(0.0, 0.22, self.W2_critic.shape)
+            self.b2_critic = np.zeros_like(self.b2_critic)
+            self.temperature = 1.0
+
         last_rewards = np.zeros(n)
         last_advantages = np.zeros(n)
+
+        l2_reg = 2.5e-3
+        eff_lr = max(0.035, self.lr * 2.2)
+        beta_mom = 0.82
+        vW1_a = np.zeros_like(self.W1_actor)
+        vb1_a = np.zeros_like(self.b1_actor)
+        vW2_a = np.zeros_like(self.W2_actor)
+        vb2_a = np.zeros_like(self.b2_actor)
 
         for _ in range(epochs_per_update):
             probs, z1_a, a1_a = self.forward_actor(X_states)
@@ -254,43 +276,50 @@ class LayaRLAgent:
             adv_norm = (advantages - np.mean(advantages)) / (np.std(advantages) + 1e-8)
             last_advantages = advantages
 
-            # --- 1. Actualización del Crítico (MSE sobre TD Target) ---
+            # --- 1. Actualización del Crítico (MSE sobre TD Target + L2 regularizado) ---
             dv = ((v_flat - td_target) / n).reshape(-1, 1)
-            dW2_c = a1_c.T @ dv + 1e-4 * self.W2_critic
+            dW2_c = a1_c.T @ dv + l2_reg * self.W2_critic
             db2_c = np.sum(dv, axis=0)
             da1_c = dv @ self.W2_critic.T
             dz1_c = da1_c * self._gelu_deriv(z1_c)
-            dW1_c = X_states.T @ dz1_c + 1e-4 * self.W1_critic
+            dW1_c = X_states.T @ dz1_c + l2_reg * self.W1_critic
             db1_c = np.sum(dz1_c, axis=0)
 
-            self.W1_critic -= self.lr * dW1_c
-            self.b1_critic -= self.lr * db1_c
-            self.W2_critic -= self.lr * dW2_c
-            self.b2_critic -= self.lr * db2_c
+            self.W1_critic -= eff_lr * dW1_c
+            self.b1_critic -= eff_lr * db1_c
+            self.W2_critic -= eff_lr * dW2_c
+            self.b2_critic -= eff_lr * db2_c
 
-            # --- 2. Actualización del Actor (Policy Gradient + Calibración Directa) ---
-            # Gradiente de log-probabilidad ponderado por ventaja + término de calibración supervisada suave
-            pg_signal = (actions - p_flat) * adv_norm
-            calib_signal = (y_true_high_vol - p_flat) * 0.55
-            dlogits = (-(pg_signal + calib_signal) / n).reshape(-1, 1) / max(0.25, self.temperature)
+            # --- 2. Actualización del Actor (Policy Gradient + Calibración BCE/Brier + Momento) ---
+            pg_signal = 0.25 * (actions - p_flat) * adv_norm
+            calib_signal = (
+                1.45 * (y_true_high_vol - p_flat)
+                + 0.85 * (y_true_high_vol - p_flat) * p_flat * (1.0 - p_flat)
+            )
+            dlogits = (-(pg_signal + calib_signal) / n).reshape(-1, 1)
 
-            dW2_a = a1_a.T @ dlogits + 1e-4 * self.W2_actor
+            dW2_a = a1_a.T @ dlogits + l2_reg * self.W2_actor
             db2_a = np.sum(dlogits, axis=0)
             da1_a = dlogits @ self.W2_actor.T
             dz1_a = da1_a * self._gelu_deriv(z1_a)
-            dW1_a = X_states.T @ dz1_a + 1e-4 * self.W1_actor
+            dW1_a = X_states.T @ dz1_a + l2_reg * self.W1_actor
             db1_a = np.sum(dz1_a, axis=0)
 
-            self.W1_actor -= self.lr * dW1_a
-            self.b1_actor -= self.lr * db1_a
-            self.W2_actor -= self.lr * dW2_a
-            self.b2_actor -= self.lr * db2_a
+            vW1_a = beta_mom * vW1_a + eff_lr * dW1_a
+            vb1_a = beta_mom * vb1_a + eff_lr * db1_a
+            vW2_a = beta_mom * vW2_a + eff_lr * dW2_a
+            vb2_a = beta_mom * vb2_a + eff_lr * db2_a
 
-            # --- 3. Ajuste de Temperatura de Confianza (Platt Calibration) ---
+            self.W1_actor -= vW1_a
+            self.b1_actor -= vb1_a
+            self.W2_actor -= vW2_a
+            self.b2_actor -= vb2_a
+
+            # --- 3. Ajuste de Temperatura de Confianza (Platt Calibration acotada) ---
             z1_temp = X_states @ self.W1_actor + self.b1_actor
-            raw_logits = (self._gelu(z1_temp) @ self.W2_actor + self.b2_actor).flatten()
+            raw_logits = np.clip(self._gelu(z1_temp) @ self.W2_actor + self.b2_actor, -4.5, 4.5).flatten()
             grad_temp = float(np.mean((p_flat - y_true_high_vol) * (-raw_logits / (self.temperature ** 2))))
-            self.temperature = float(np.clip(self.temperature - 0.01 * grad_temp, 0.45, 2.20))
+            self.temperature = float(np.clip(self.temperature - 0.015 * grad_temp, 0.55, 1.85))
 
         # --- 4. Búsqueda por Refuerzo del Umbral Booleano Óptimo ---
         probs_after, _, _ = self.forward_actor(X_states)
