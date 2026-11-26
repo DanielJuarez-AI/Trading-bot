@@ -845,5 +845,106 @@ class TestPolymarketFinalProjectRubric(unittest.TestCase):
             self.engine.reset_paper_capital(clear_live_history=True)
 
 
+    def test_15_gamma_and_clob_public_price_integration(self):
+        """Gamma API descubre el contrato 5m y CLOB API entrega Bid/Ask/Midpoint/L2 en vivo (solo lectura)."""
+        import server
+
+        orig_http_get = server.http_get_json
+        orig_sync_cache = dict(server.POLY_5M_SYNC_CACHE)
+        orig_gamma_cache = dict(server._GAMMA_5M_META_CACHE)
+
+        def fake_http_get(url: str, timeout: int = 6):
+            if "api.binance.com/api/v3/time" in url:
+                return {"serverTime": 1_764_100_020_000}
+            if "gamma-api.polymarket.com/events" in url:
+                return [
+                    {
+                        "title": "Bitcoin Up or Down - 5m Live",
+                        "endDate": "2026-11-26T20:00:00Z",
+                        "eventMetadata": {"priceToBeat": 91542.5},
+                        "markets": [
+                            {
+                                "clobTokenIds": json.dumps(["tok_up_5m", "tok_down_5m"]),
+                                "outcomePrices": json.dumps(["0.51", "0.49"]),
+                            }
+                        ],
+                    }
+                ]
+            if "clob.polymarket.com/book?token_id=tok_up_5m" in url:
+                return {
+                    "bids": [{"price": "0.57", "size": "400"}, {"price": "0.56", "size": "600"}],
+                    "asks": [{"price": "0.59", "size": "350"}, {"price": "0.60", "size": "500"}],
+                }
+            if "clob.polymarket.com/book?token_id=tok_down_5m" in url:
+                return {
+                    "bids": [{"price": "0.41", "size": "380"}],
+                    "asks": [{"price": "0.43", "size": "420"}],
+                }
+            raise ValueError(f"URL inesperada en mock: {url}")
+
+        try:
+            server._GAMMA_5M_META_CACHE.update({"ts": 0.0, "slug": "", "meta": None})
+            server.http_get_json = fake_http_get
+            res = server.fetch_polymarket_5m_live_event(0)
+            self.assertEqual(res["clob_source"], "clob_api_live")
+            self.assertEqual(res["price_to_beat"], 91542.5)
+            self.assertEqual(res["up_token_id"], "tok_up_5m")
+            self.assertEqual(res["down_token_id"], "tok_down_5m")
+            self.assertAlmostEqual(res["up_best_bid"], 0.57, places=4)
+            self.assertAlmostEqual(res["up_best_ask"], 0.59, places=4)
+            self.assertAlmostEqual(res["up_mid"], 0.58, places=4)
+            self.assertEqual(res["up_cents"], 58)
+            self.assertEqual(res["down_cents"], 42)
+            self.assertAlmostEqual(res["clob_spread"], 0.02, places=4)
+            self.assertGreater(res["clob_depth_usd"], 0.0)
+        finally:
+            server.http_get_json = orig_http_get
+            server.POLY_5M_SYNC_CACHE.clear()
+            server.POLY_5M_SYNC_CACHE.update(orig_sync_cache)
+            server._GAMMA_5M_META_CACHE.clear()
+            server._GAMMA_5M_META_CACHE.update(orig_gamma_cache)
+
+
+    def test_16_mlp_lags24_xgboost_rl_architecture(self):
+        """MLP-Lags24 + XGBoost Prior: causalidad temporal estricta 24D, ensemble estable e inferencia pura."""
+        import numpy as np
+        from rl_agent import LayaRLAgent
+
+        rng = np.random.default_rng(7)
+        X8 = rng.normal(0.0, 1.0, (48, 8))
+        enc_a = LayaRLAgent.encode_temporal_features(X8)
+        self.assertEqual(enc_a.shape, (48, 24))
+
+        # Causalidad estricta: alterar el futuro [30:] no afecta la codificación [0:30]
+        X8_mod = X8.copy()
+        X8_mod[30:, :] += 4.5
+        enc_b = LayaRLAgent.encode_temporal_features(X8_mod)
+        np.testing.assert_allclose(enc_a[:30], enc_b[:30], atol=1e-10)
+
+        agent = LayaRLAgent(state_dim=8, hidden_dim=32, gamma=0.92, lr=0.015)
+        self.assertEqual(agent.input_dim, 24)
+        self.assertEqual(agent.W1_actor.shape, (24, 32))
+
+        y = (np.arange(48) % 2 == 0).astype(np.float64)
+        pk = np.full(48, 0.0016, dtype=np.float64)
+        pr = np.linspace(0.45, 0.55, 48, dtype=np.float64)
+        out = agent.train_realtime_step(X8, y, pk, pr, epochs_per_update=10)
+        self.assertEqual(out["feature_dim"], 24)
+        self.assertIn("MLP-Lags24", out["architecture"])
+        self.assertEqual(out["probs"].shape, (48,))
+        self.assertTrue(np.all((out["probs"] > 0.0) & (out["probs"] < 1.0)))
+
+        # Inferencia pura con entrada 8D conservando episodios y pasos
+        ep_before = agent.episodes_trained
+        st_before = agent.total_rl_steps
+        pure = agent.train_realtime_step(X8, y, pk, pr, epochs_per_update=0)
+        self.assertEqual(agent.episodes_trained, ep_before)
+        self.assertEqual(agent.total_rl_steps, st_before)
+        self.assertEqual(pure["feature_dim"], 24)
+
+        probs_fw, _, _ = agent.forward_actor(X8)
+        self.assertEqual(probs_fw.shape, (48, 1))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
