@@ -4,43 +4,54 @@ import time
 from typing import Dict, Any, List, Tuple
 import numpy as np
 
+try:
+    import xgboost as xgb
+    _HAS_XGBOOST = True
+except Exception:
+    xgb = None
+    _HAS_XGBOOST = False
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CHECKPOINT_DIR = os.path.join(BASE_DIR, "checkpoints")
 RL_WEIGHTS_PATH = os.path.join(CHECKPOINT_DIR, "laya_rl_weights.npz")
 RL_METRICS_PATH = os.path.join(CHECKPOINT_DIR, "laya_rl_history.json")
+RL_XGB_PATH = os.path.join(CHECKPOINT_DIR, "laya_xgb_prior.json")
 
 
 class LayaRLAgent:
     """
-    Agente de Aprendizaje por Refuerzo en Tiempo Real (Actor-Critic + Calibración Brier)
+    Agente de Aprendizaje por Refuerzo en Tiempo Real (MLP-Lags24 Actor-Critic + XGBoost Prior)
     para el modelo Laya sobre la volatilidad a 5 minutos de Bitcoin y Polymarket CLOB.
 
-    - Estado (s_t): Vector de 8 dimensiones (Parkinson 5m, Garman-Klass 5m, Vol Realizada,
-      Retorno Log 5m, Z-Score Volumen, Taker Buy Ratio, Precio Real Polymarket, Momentum Polymarket).
+    - Entrada base (s_t): Vector de 8 dimensiones expandido causalmente a 24 dimensiones
+      [estado actual (8) + delta 1-vela (8) + pendiente respecto a EMA (8)].
+    - Prior supervisado tabular opcional: XGBoost calibrado sobre las mismas 24 features.
     - Acción (a_t): Booleano {False (0), True (1)}.
-    - Recompensa (R_t): Recompensa asimétrica de mercado ajustada por el spread del CLOB de Polymarket
-      menos penalización cuadrática de Brier (p_t - y_{t+1})^2 para calibrar la confianza.
     """
 
     def __init__(self, state_dim: int = 8, hidden_dim: int = 32, gamma: float = 0.92, lr: float = 0.015):
         self.state_dim = state_dim
+        self.input_dim = state_dim * 3
         self.hidden_dim = hidden_dim
         self.gamma = gamma
         self.lr = lr
+        self.xgb_blend_weight = 0.42
+        self._xgb_prior = None
+        self.architecture = "MLP-Lags24 + XGBoost Prior" if _HAS_XGBOOST else "MLP-Lags24"
 
         os.makedirs(CHECKPOINT_DIR, exist_ok=True)
         rng = np.random.default_rng(101)
 
-        # Parámetros del Actor (Política Booleana y Confianza de Laya)
-        self.W1_actor = rng.normal(0, 0.25, (state_dim, hidden_dim))
+        # Parámetros del Actor (Política Booleana y Confianza sobre 24 features temporales)
+        self.W1_actor = rng.normal(0, 0.22, (self.input_dim, hidden_dim))
         self.b1_actor = np.zeros(hidden_dim)
-        self.W2_actor = rng.normal(0, 0.25, (hidden_dim, 1))
+        self.W2_actor = rng.normal(0, 0.22, (hidden_dim, 1))
         self.b2_actor = np.zeros(1)
 
         # Parámetros del Crítico V(s) para estimar la Ventaja (Advantage A_t)
-        self.W1_critic = rng.normal(0, 0.25, (state_dim, hidden_dim))
+        self.W1_critic = rng.normal(0, 0.22, (self.input_dim, hidden_dim))
         self.b1_critic = np.zeros(hidden_dim)
-        self.W2_critic = rng.normal(0, 0.25, (hidden_dim, 1))
+        self.W2_critic = rng.normal(0, 0.22, (hidden_dim, 1))
         self.b2_critic = np.zeros(1)
 
         # Parámetros adaptativos de calibración de confianza
@@ -54,6 +65,36 @@ class LayaRLAgent:
         self.param_delta_norm = 0.0
 
         self.load_checkpoint()
+
+    @staticmethod
+    def encode_temporal_features(X: np.ndarray) -> np.ndarray:
+        """
+        Codificador temporal estrictamente causal sin fuga futura:
+        transforma (T, D) en (T, 3*D) concatenando [estado, delta 1-vela, pendiente EMA].
+        """
+        arr = np.asarray(X, dtype=np.float64)
+        if arr.ndim == 1:
+            arr = arr.reshape(1, -1)
+        t_len = len(arr)
+        d1 = np.zeros_like(arr, dtype=np.float64)
+        if t_len > 1:
+            d1[1:] = arr[1:] - arr[:-1]
+        ema = np.zeros_like(arr, dtype=np.float64)
+        if t_len > 0:
+            ema[0] = arr[0]
+            alpha = 0.35
+            for idx in range(1, t_len):
+                ema[idx] = alpha * arr[idx] + (1.0 - alpha) * ema[idx - 1]
+        slope = arr - ema
+        return np.clip(np.hstack([arr, d1, slope]), -5.0, 5.0)
+
+    def _ensure_encoded(self, X: np.ndarray) -> np.ndarray:
+        arr = np.asarray(X, dtype=np.float64)
+        if arr.ndim == 1:
+            arr = arr.reshape(1, -1)
+        if arr.shape[1] == self.input_dim:
+            return arr
+        return self.encode_temporal_features(arr)
 
     @staticmethod
     def _gelu(x: np.ndarray) -> np.ndarray:
@@ -71,20 +112,30 @@ class LayaRLAgent:
 
     def forward_actor(self, X: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
-        Devuelve (probabilidades_calibradas, pre_activacion_oculta, activacion_oculta).
+        Devuelve (probabilidades_calibradas, pre_activacion_oculta, activacion_oculta)
+        combinando MLP-Lags24 con el prior calibrado XGBoost cuando está entrenado.
         """
-        z1 = X @ self.W1_actor + self.b1_actor
+        X_enc = self._ensure_encoded(X)
+        z1 = X_enc @ self.W1_actor + self.b1_actor
         a1 = self._gelu(z1)
         raw_logits = np.clip(a1 @ self.W2_actor + self.b2_actor, -4.5, 4.5)
         logits = raw_logits / max(0.25, self.temperature)
         probs = self._sigmoid(logits)
+        if self._xgb_prior is not None:
+            try:
+                p_xgb = self._xgb_prior.predict_proba(X_enc)[:, 1].reshape(-1, 1)
+                w = float(np.clip(self.xgb_blend_weight, 0.0, 0.7))
+                probs = np.clip((1.0 - w) * probs + w * p_xgb, 1e-4, 1.0 - 1e-4)
+            except Exception:
+                pass
         return probs, z1, a1
 
     def forward_critic(self, X: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Devuelve el valor estimado del estado V(s).
         """
-        z1 = X @ self.W1_critic + self.b1_critic
+        X_enc = self._ensure_encoded(X)
+        z1 = X_enc @ self.W1_critic + self.b1_critic
         a1 = self._gelu(z1)
         v = a1 @ self.W2_critic + self.b2_critic
         return v, z1, a1
@@ -155,6 +206,7 @@ class LayaRLAgent:
         y la temperatura de confianza de Laya.
         """
         n = len(X_states)
+        X_enc = self._ensure_encoded(X_states)
         poly_delta = np.zeros(n, dtype=np.float64)
         poly_delta[1:] = poly_real[1:] - poly_real[:-1]
 
@@ -163,7 +215,7 @@ class LayaRLAgent:
         w2_prev = self.W2_actor.copy()
 
         # Evaluar calibración antes del refuerzo
-        probs_before, _, _ = self.forward_actor(X_states)
+        probs_before, _, _ = self.forward_actor(X_enc)
         p_before_flat = probs_before.flatten()
         brier_before = float(np.mean((p_before_flat - y_true_high_vol) ** 2))
 
@@ -177,7 +229,7 @@ class LayaRLAgent:
                 poly_delta=poly_delta,
                 clob_spread=clob_spread,
             )
-            values, _, _ = self.forward_critic(X_states)
+            values, _, _ = self.forward_critic(X_enc)
             v_flat = values.flatten()
             v_next = np.roll(v_flat, -1)
             v_next[-1] = 0.0
@@ -216,6 +268,8 @@ class LayaRLAgent:
                 "win_rate_pct": round(win_rate * 100.0, 2),
                 "reward_history": self.reward_history,
                 "calibration_history": self.confidence_calibration_history,
+                "architecture": self.architecture,
+                "feature_dim": self.input_dim,
             }
 
         # Desaturación automática si el checkpoint heredado presenta pesos saturados en 0/1
@@ -243,7 +297,10 @@ class LayaRLAgent:
         vb2_a = np.zeros_like(self.b2_actor)
 
         for _ in range(epochs_per_update):
-            probs, z1_a, a1_a = self.forward_actor(X_states)
+            z1_a = X_enc @ self.W1_actor + self.b1_actor
+            a1_a = self._gelu(z1_a)
+            raw_logits_a = np.clip(a1_a @ self.W2_actor + self.b2_actor, -4.5, 4.5)
+            probs = self._sigmoid(raw_logits_a / max(0.25, self.temperature))
             p_flat = probs.flatten()
 
             # Selección de acción booleana con política estocástica + umbral
@@ -265,7 +322,7 @@ class LayaRLAgent:
             last_rewards = rewards
 
             # Evaluar Crítico V(s) y Ventaja (Advantage A_t = R_t + gamma*V(s_{t+1}) - V(s_t))
-            values, z1_c, a1_c = self.forward_critic(X_states)
+            values, z1_c, a1_c = self.forward_critic(X_enc)
             v_flat = values.flatten()
             v_next = np.roll(v_flat, -1)
             v_next[-1] = 0.0
@@ -282,7 +339,7 @@ class LayaRLAgent:
             db2_c = np.sum(dv, axis=0)
             da1_c = dv @ self.W2_critic.T
             dz1_c = da1_c * self._gelu_deriv(z1_c)
-            dW1_c = X_states.T @ dz1_c + l2_reg * self.W1_critic
+            dW1_c = X_enc.T @ dz1_c + l2_reg * self.W1_critic
             db1_c = np.sum(dz1_c, axis=0)
 
             self.W1_critic -= eff_lr * dW1_c
@@ -302,7 +359,7 @@ class LayaRLAgent:
             db2_a = np.sum(dlogits, axis=0)
             da1_a = dlogits @ self.W2_actor.T
             dz1_a = da1_a * self._gelu_deriv(z1_a)
-            dW1_a = X_states.T @ dz1_a + l2_reg * self.W1_actor
+            dW1_a = X_enc.T @ dz1_a + l2_reg * self.W1_actor
             db1_a = np.sum(dz1_a, axis=0)
 
             vW1_a = beta_mom * vW1_a + eff_lr * dW1_a
@@ -316,13 +373,33 @@ class LayaRLAgent:
             self.b2_actor -= vb2_a
 
             # --- 3. Ajuste de Temperatura de Confianza (Platt Calibration acotada) ---
-            z1_temp = X_states @ self.W1_actor + self.b1_actor
+            z1_temp = X_enc @ self.W1_actor + self.b1_actor
             raw_logits = np.clip(self._gelu(z1_temp) @ self.W2_actor + self.b2_actor, -4.5, 4.5).flatten()
             grad_temp = float(np.mean((p_flat - y_true_high_vol) * (-raw_logits / (self.temperature ** 2))))
             self.temperature = float(np.clip(self.temperature - 0.015 * grad_temp, 0.55, 1.85))
 
+        # --- 3b. Entrenamiento ligero del Prior Supervisado XGBoost sobre Lags/Deltas (24D) ---
+        if _HAS_XGBOOST and n >= 24 and len(np.unique(y_true_high_vol.astype(int))) >= 2:
+            try:
+                clf = xgb.XGBClassifier(
+                    n_estimators=45,
+                    max_depth=3,
+                    learning_rate=0.06,
+                    subsample=0.8,
+                    colsample_bytree=0.8,
+                    reg_lambda=2.0,
+                    eval_metric="logloss",
+                    random_state=42,
+                    n_jobs=2,
+                )
+                clf.fit(X_enc, y_true_high_vol.astype(int))
+                self._xgb_prior = clf
+                self.architecture = "MLP-Lags24 + XGBoost Prior"
+            except Exception:
+                pass
+
         # --- 4. Búsqueda por Refuerzo del Umbral Booleano Óptimo ---
-        probs_after, _, _ = self.forward_actor(X_states)
+        probs_after, _, _ = self.forward_actor(X_enc)
         p_final = probs_after.flatten()
         best_th = self.optimal_threshold
         best_score = -1e9
@@ -397,6 +474,8 @@ class LayaRLAgent:
             "win_rate_pct": round(win_rate * 100.0, 2),
             "reward_history": self.reward_history,
             "calibration_history": self.confidence_calibration_history,
+            "architecture": self.architecture,
+            "feature_dim": self.input_dim,
         }
 
     def save_checkpoint(self) -> None:
@@ -413,6 +492,8 @@ class LayaRLAgent:
                 b2_critic=self.b2_critic,
             )
             meta = {
+                "architecture": self.architecture,
+                "input_dim": self.input_dim,
                 "temperature": self.temperature,
                 "optimal_threshold": self.optimal_threshold,
                 "epsilon": self.epsilon,
@@ -424,6 +505,8 @@ class LayaRLAgent:
             }
             with open(RL_METRICS_PATH, "w", encoding="utf-8") as f:
                 json.dump(meta, f, indent=2)
+            if self._xgb_prior is not None and _HAS_XGBOOST:
+                self._xgb_prior.save_model(RL_XGB_PATH)
         except Exception as exc:
             print(f"[Aviso] No se pudo guardar checkpoint RL: {exc}")
 
@@ -456,3 +539,11 @@ class LayaRLAgent:
                 self.param_delta_norm = float(meta.get("param_delta_norm", 0.0))
             except Exception:
                 pass
+        if _HAS_XGBOOST and os.path.exists(RL_XGB_PATH):
+            try:
+                clf = xgb.XGBClassifier()
+                clf.load_model(RL_XGB_PATH)
+                self._xgb_prior = clf
+                self.architecture = "MLP-Lags24 + XGBoost Prior"
+            except Exception:
+                self._xgb_prior = None
