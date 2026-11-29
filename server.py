@@ -7,6 +7,8 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
@@ -78,9 +80,17 @@ POLY_5M_SYNC_CACHE = {
     "up_best_ask": None,
     "down_best_bid": None,
     "down_best_ask": None,
+    "up_microprice": 0.50,
+    "down_microprice": 0.50,
+    "microprice_drift_bps": 0.0,
     "clob_spread": 0.015,
     "clob_imbalance": 0.0,
+    "weighted_obi": 0.0,
+    "clob_ofi_raw": 0.0,
+    "clob_ofi_norm": 0.0,
     "clob_depth_usd": 0.0,
+    "book_overround": 0.015,
+    "book_toxic": False,
     "clob_source": "init",
     "up_bids": [],
     "up_asks": [],
@@ -93,6 +103,9 @@ POLY_5M_SYNC_CACHE = {
     "last_minute_locked": False,
 }
 _GAMMA_5M_META_CACHE = {"ts": 0.0, "slug": "", "meta": None}
+_CLOB_FETCH_POOL = ThreadPoolExecutor(max_workers=2)
+_CLOB_OFI_LOCK = threading.Lock()
+_CLOB_OFI_STATE: dict[str, dict] = {}
 
 _SERVER_HTTP_SESSION_LOCK = threading.Lock()
 _SERVER_HTTP_SESSION = None
@@ -150,10 +163,121 @@ def atomic_now() -> float:
     return time.time() + ATOMIC_CLOCK_OFFSET_SEC
 
 
+def _compute_microstructure_metrics(bids: list, asks: list) -> dict:
+    """
+    Calcula métricas reales de microestructura CLOB L2:
+    - Midpoint clásico y spread Best Bid / Best Ask.
+    - Stoikov Microprice ponderado por volumen L1: M_t = (V_ask * P_bid + V_bid * P_ask) / (V_bid + V_ask).
+    - Weighted OBI multi-nivel con decaimiento exponencial sobre el Top-5 del libro.
+    """
+    best_bid = float(bids[0]["price"])
+    best_ask = float(asks[0]["price"])
+    mid = round((best_bid + best_ask) / 2.0, 4)
+    spread = round(max(0.001, best_ask - best_bid), 4)
+
+    b0_sz = max(0.0, float(bids[0]["size"]))
+    a0_sz = max(0.0, float(asks[0]["size"]))
+    if (b0_sz + a0_sz) > 0.0:
+        microprice = round((a0_sz * best_bid + b0_sz * best_ask) / (b0_sz + a0_sz + 1e-8), 4)
+    else:
+        microprice = mid
+    microprice_drift_bps = round((microprice - mid) * 10000.0, 2)
+
+    bv = sum(float(b["size"]) for b in bids)
+    av = sum(float(a["size"]) for a in asks)
+    imbalance = round((bv - av) / (bv + av + 1e-8), 4)
+
+    level_weights = (1.0, 0.65, 0.42, 0.27, 0.18)
+    wb = sum(level_weights[idx] * float(lvl["size"]) for idx, lvl in enumerate(bids[:5]))
+    wa = sum(level_weights[idx] * float(lvl["size"]) for idx, lvl in enumerate(asks[:5]))
+    weighted_obi = round((wb - wa) / (wb + wa + 1e-8), 4)
+
+    depth_usd = round(
+        sum(float(b["price"]) * float(b["size"]) for b in bids)
+        + sum(float(a["price"]) * float(a["size"]) for a in asks),
+        2,
+    )
+    return {
+        "best_bid": best_bid,
+        "best_ask": best_ask,
+        "mid": mid,
+        "microprice": microprice,
+        "microprice_drift_bps": microprice_drift_bps,
+        "spread": spread,
+        "imbalance": imbalance,
+        "weighted_obi": weighted_obi,
+        "depth_usd": depth_usd,
+    }
+
+
+def _compute_clob_ofi(
+    token_id: str,
+    best_bid: float,
+    bid_size: float,
+    best_ask: float,
+    ask_size: float,
+) -> tuple[float, float]:
+    """
+    Order Flow Imbalance (OFI, Cont-Kukanov-Stoikov) de Nivel 1 sobre el CLOB de Polymarket:
+    mide presión neta de flujo entrante (altas de Bids vs bajas de Asks) en una ventana móvil.
+    """
+    clean_tid = str(token_id or "").strip()
+    if not clean_tid:
+        return 0.0, 0.0
+    now_ts = time.time()
+    with _CLOB_OFI_LOCK:
+        st = _CLOB_OFI_STATE.get(clean_tid)
+        if st is None:
+            _CLOB_OFI_STATE[clean_tid] = {
+                "prev_bid_p": float(best_bid),
+                "prev_bid_s": float(bid_size),
+                "prev_ask_p": float(best_ask),
+                "prev_ask_s": float(ask_size),
+                "window": deque(maxlen=20),
+                "ts": now_ts,
+            }
+            return 0.0, 0.0
+
+        prev_bp = st["prev_bid_p"]
+        prev_bs = st["prev_bid_s"]
+        prev_ap = st["prev_ask_p"]
+        prev_as = st["prev_ask_s"]
+
+        if best_bid > prev_bp:
+            d_bid = float(bid_size)
+        elif abs(best_bid - prev_bp) <= 1e-6:
+            d_bid = float(bid_size) - prev_bs
+        else:
+            d_bid = -prev_bs
+
+        if best_ask > prev_ap:
+            d_ask = -prev_as
+        elif abs(best_ask - prev_ap) <= 1e-6:
+            d_ask = float(ask_size) - prev_as
+        else:
+            d_ask = float(ask_size)
+
+        ofi_step = d_bid - d_ask
+        l1_depth = max(1.0, float(bid_size) + float(ask_size))
+        win: deque = st["window"]
+        win.append((ofi_step, l1_depth))
+
+        st["prev_bid_p"] = float(best_bid)
+        st["prev_bid_s"] = float(bid_size)
+        st["prev_ask_p"] = float(best_ask)
+        st["prev_ask_s"] = float(ask_size)
+        st["ts"] = now_ts
+
+        ofi_sum = float(sum(item[0] for item in win))
+        avg_depth = float(sum(item[1] for item in win)) / max(1, len(win))
+        ofi_norm = float(np.clip(ofi_sum / (avg_depth * 3.0 + 1e-8), -1.0, 1.0))
+        return round(ofi_sum, 2), round(ofi_norm, 4)
+
+
 def _fetch_clob_token_quote(token_id: str) -> dict | None:
     """
     Consulta la API pública del CLOB de Polymarket (`https://clob.polymarket.com`) en modo
-    solo lectura para obtener Best Bid, Best Ask, Midpoint, Spread, Imbalance y profundidad Top-5.
+    solo lectura para obtener Best Bid, Best Ask, Midpoint, Stoikov Microprice, Spread, Weighted OBI, OFI y L2.
     """
     clean_tid = str(token_id or "").strip()
     if not clean_tid:
@@ -178,20 +302,26 @@ def _fetch_clob_token_quote(token_id: str) -> dict | None:
             key=lambda x: x["price"],
         )[:5]
         if bids and asks:
-            best_bid = bids[0]["price"]
-            best_ask = asks[0]["price"]
-            mid = round((best_bid + best_ask) / 2.0, 4)
-            spread = round(max(0.001, best_ask - best_bid), 4)
-            bv = sum(b["size"] for b in bids)
-            av = sum(a["size"] for a in asks)
-            depth_usd = round(sum(b["price"] * b["size"] for b in bids) + sum(a["price"] * a["size"] for a in asks), 2)
+            m = _compute_microstructure_metrics(bids, asks)
+            ofi_raw, ofi_norm = _compute_clob_ofi(
+                clean_tid,
+                best_bid=bids[0]["price"],
+                bid_size=bids[0]["size"],
+                best_ask=asks[0]["price"],
+                ask_size=asks[0]["size"],
+            )
             return {
-                "best_bid": best_bid,
-                "best_ask": best_ask,
-                "mid": mid,
-                "spread": spread,
-                "imbalance": round((bv - av) / (bv + av + 1e-8), 4),
-                "depth_usd": depth_usd,
+                "best_bid": m["best_bid"],
+                "best_ask": m["best_ask"],
+                "mid": m["mid"],
+                "microprice": m["microprice"],
+                "microprice_drift_bps": m["microprice_drift_bps"],
+                "spread": m["spread"],
+                "imbalance": m["imbalance"],
+                "weighted_obi": m["weighted_obi"],
+                "ofi_raw": ofi_raw,
+                "ofi_norm": ofi_norm,
+                "depth_usd": m["depth_usd"],
                 "bids": bids,
                 "asks": asks,
             }
@@ -207,8 +337,13 @@ def _fetch_clob_token_quote(token_id: str) -> dict | None:
                 "best_bid": round(max(0.01, mid - 0.005), 4),
                 "best_ask": round(min(0.99, mid + 0.005), 4),
                 "mid": mid,
+                "microprice": mid,
+                "microprice_drift_bps": 0.0,
                 "spread": 0.01,
                 "imbalance": 0.0,
+                "weighted_obi": 0.0,
+                "ofi_raw": 0.0,
+                "ofi_norm": 0.0,
                 "depth_usd": 0.0,
                 "bids": [],
                 "asks": [],
@@ -336,8 +471,14 @@ def fetch_polymarket_5m_live_event(window_offset_sec: int = 0, custom_slug: str 
             up_best_ask = None
             down_best_bid = None
             down_best_ask = None
+            up_microprice = up_mid
+            down_microprice = round(down_cents / 100.0, 4)
+            microprice_drift_bps = 0.0
             clob_spread = 0.015
             clob_imbalance = 0.0
+            weighted_obi = 0.0
+            clob_ofi_raw = 0.0
+            clob_ofi_norm = 0.0
             clob_depth_usd = 0.0
             up_bids = []
             up_asks = []
@@ -345,17 +486,24 @@ def fetch_polymarket_5m_live_event(window_offset_sec: int = 0, custom_slug: str 
             down_asks = []
             clob_source = "gamma_outcome_prices"
 
-            # Lectura en vivo del libro y midpoint real desde CLOB API
-            up_q = _fetch_clob_token_quote(up_token_id)
-            down_q = _fetch_clob_token_quote(down_token_id)
+            # Lectura en paralelo del libro UP y DOWN desde CLOB API (reduciendo latencia ~50%)
+            up_future = _CLOB_FETCH_POOL.submit(_fetch_clob_token_quote, up_token_id) if up_token_id else None
+            down_future = _CLOB_FETCH_POOL.submit(_fetch_clob_token_quote, down_token_id) if down_token_id else None
+            up_q = up_future.result(timeout=4) if up_future is not None else None
+            down_q = down_future.result(timeout=4) if down_future is not None else None
 
             if up_q is not None:
                 up_mid = float(up_q["mid"])
                 up_cents = max(1, min(99, int(round(up_mid * 100))))
                 up_best_bid = up_q["best_bid"]
                 up_best_ask = up_q["best_ask"]
+                up_microprice = float(up_q.get("microprice", up_mid))
+                microprice_drift_bps = float(up_q.get("microprice_drift_bps", 0.0))
                 clob_spread = float(up_q["spread"])
                 clob_imbalance = float(up_q["imbalance"])
+                weighted_obi = float(up_q.get("weighted_obi", clob_imbalance))
+                clob_ofi_raw = float(up_q.get("ofi_raw", 0.0))
+                clob_ofi_norm = float(up_q.get("ofi_norm", 0.0))
                 clob_depth_usd = float(up_q["depth_usd"])
                 up_bids = up_q["bids"]
                 up_asks = up_q["asks"]
@@ -366,6 +514,7 @@ def fetch_polymarket_5m_live_event(window_offset_sec: int = 0, custom_slug: str 
                 down_cents = max(1, min(99, int(round(down_mid * 100))))
                 down_best_bid = down_q["best_bid"]
                 down_best_ask = down_q["best_ask"]
+                down_microprice = float(down_q.get("microprice", down_mid))
                 down_bids = down_q["bids"]
                 down_asks = down_q["asks"]
                 if clob_depth_usd <= 0.0:
@@ -375,13 +524,27 @@ def fetch_polymarket_5m_live_event(window_offset_sec: int = 0, custom_slug: str 
                 down_cents = max(1, min(99, 100 - up_cents))
                 down_best_bid = round(max(0.01, 1.0 - float(up_best_ask or up_mid)), 4)
                 down_best_ask = round(min(0.99, 1.0 - float(up_best_bid or up_mid)), 4)
+                down_microprice = round(float(np.clip(1.0 - up_microprice, 0.01, 0.99)), 4)
+
+            if up_best_ask is not None and down_best_ask is not None:
+                book_overround = round(float(up_best_ask) + float(down_best_ask) - 1.0, 4)
+            else:
+                book_overround = round(clob_spread, 4)
+            book_toxic = bool(book_overround > 0.065 or clob_spread > 0.045)
 
             if up_q is not None and (up_bids or up_asks):
                 FAST_CACHE["book"] = {
                     "mid": up_mid,
+                    "microprice": up_microprice,
+                    "microprice_drift_bps": microprice_drift_bps,
                     "spread": clob_spread,
                     "imbalance": clob_imbalance,
+                    "weighted_obi": weighted_obi,
+                    "ofi_raw": clob_ofi_raw,
+                    "ofi_norm": clob_ofi_norm,
                     "depth_usd": clob_depth_usd,
+                    "book_overround": book_overround,
+                    "book_toxic": book_toxic,
                     "bids": up_bids,
                     "asks": up_asks,
                     "up_bids": up_bids,
@@ -409,9 +572,17 @@ def fetch_polymarket_5m_live_event(window_offset_sec: int = 0, custom_slug: str 
                 "up_best_ask": up_best_ask,
                 "down_best_bid": down_best_bid,
                 "down_best_ask": down_best_ask,
+                "up_microprice": up_microprice,
+                "down_microprice": down_microprice,
+                "microprice_drift_bps": microprice_drift_bps,
                 "clob_spread": clob_spread,
                 "clob_imbalance": clob_imbalance,
+                "weighted_obi": weighted_obi,
+                "clob_ofi_raw": clob_ofi_raw,
+                "clob_ofi_norm": clob_ofi_norm,
                 "clob_depth_usd": clob_depth_usd,
+                "book_overround": book_overround,
+                "book_toxic": book_toxic,
                 "clob_source": clob_source,
                 "up_bids": up_bids,
                 "up_asks": up_asks,
@@ -544,12 +715,15 @@ def _default_fallback_book(mid_prob: float = 0.50, spread: float = 0.02):
     sizes_a = [410.0, 650.0, 540.0, 820.0, 1050.0]
     bids = [{"price": round(max(0.01, best_bid - i * 0.01), 3), "size": sizes_b[i]} for i in range(5)]
     asks = [{"price": round(min(0.99, best_ask + i * 0.01), 3), "size": sizes_a[i]} for i in range(5)]
-    depth_usd = round(sum(b["price"] * b["size"] for b in bids) + sum(a["price"] * a["size"] for a in asks), 2)
+    m = _compute_microstructure_metrics(bids, asks)
     return {
-        "mid": round((best_bid + best_ask) / 2.0, 4),
+        "mid": m["mid"],
+        "microprice": m["microprice"],
+        "microprice_drift_bps": m["microprice_drift_bps"],
         "spread": round(max(0.002, best_ask - best_bid), 4),
-        "imbalance": 0.0,
-        "depth_usd": depth_usd,
+        "imbalance": m["imbalance"],
+        "weighted_obi": m["weighted_obi"],
+        "depth_usd": m["depth_usd"],
         "bids": bids,
         "asks": asks,
     }
@@ -582,19 +756,15 @@ def fetch_polymarket_book(token_id: str):
         if not bids_parsed or not asks_parsed:
             return _default_fallback_book()
 
-        best_bid = bids_parsed[0]["price"]
-        best_ask = asks_parsed[0]["price"]
-        bid_vol = sum(b["size"] for b in bids_parsed)
-        ask_vol = sum(a["size"] for a in asks_parsed)
-        depth_usd = round(
-            sum(b["price"] * b["size"] for b in bids_parsed) + sum(a["price"] * a["size"] for a in asks_parsed),
-            2,
-        )
+        m = _compute_microstructure_metrics(bids_parsed, asks_parsed)
         return {
-            "mid": round((best_bid + best_ask) / 2.0, 4),
-            "spread": round(max(0.001, best_ask - best_bid), 4),
-            "imbalance": round((bid_vol - ask_vol) / (bid_vol + ask_vol + 1e-8), 4),
-            "depth_usd": depth_usd,
+            "mid": m["mid"],
+            "microprice": m["microprice"],
+            "microprice_drift_bps": m["microprice_drift_bps"],
+            "spread": m["spread"],
+            "imbalance": m["imbalance"],
+            "weighted_obi": m["weighted_obi"],
+            "depth_usd": m["depth_usd"],
             "bids": bids_parsed,
             "asks": asks_parsed,
         }
@@ -1118,7 +1288,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                     "openapi": "3.1.0",
                     "info": {
                         "title": "Laya Polymarket AI Financial Agent API",
-                        "version": "1.8.0",
+                        "version": "2.0.0",
                         "description": "API del Agente de IA Financiero para Polymarket BTC 5m (Ollama Local con Gateway Privado, Motor de Riesgo Determinista, Simulador Paper $50,000 USDC y Persistencia SQLite).",
                     },
                     "security_architecture": {
@@ -1136,6 +1306,12 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                         "POST /api/final_agent/llm_gateway": "Gateway privado de Ollama local: exige X-API-Key válida y rechaza claves ausentes o incorrectas con HTTP 401.",
                         "GET /api/poly_5m_sync": "Sincroniza el contrato actual btc-updown-5m con reloj atómico UTC y cuotas Polymarket.",
                         "GET /api/compare": "Métricas del modelo Laya RL y libro de órdenes en tiempo real.",
+                        "GET /api/candles_ohlcv": "Serie OHLCV de velas cerradas de 5m (sin vela abierta) con volumen, taker ratio y órdenes para el gráfico de velas.",
+                        "GET /api/patterns": "Explorador empírico de patrones 5m (histórico causal + SQLite Wilson).",
+                        "GET /api/audit/verify_chain": "Verifica integridad criptográfica SHA-256 de la bitácora inmutable e historial de pesos de agentes.",
+                        "GET /api/audit/decision": "Reconstruye de punta a punta una decisión auditable (?id=N o la más reciente) con sus sellos SHA-256.",
+                        "GET /api/model/benchmark": "Benchmark Walk-Forward Out-of-Sample (ML clásico vs DL vs líneas base, calibración Brier/ECE y PnL post-costos).",
+                        "POST /api/final_agent/real_order_block": "Bloqueo explícito de órdenes reales en Polymarket (siempre retorna rechazo determinista).",
                         "GET /api/rl_boost": "Entrena +35 épocas adicionales del agente RL local.",
                     },
                 }
@@ -1190,6 +1366,93 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                 POLY_5M_SYNC_CACHE["last_minute_locked"] = bool(rem_win_sec < 60)
                 sync_data = POLY_5M_SYNC_CACHE
             self._send_json(sync_data)
+            return
+
+        if path == "/api/candles_ohlcv":
+            klines, _ = self._get_current_klines_and_poly_prob()
+            closed = klines[:-1] if len(klines) > 10 else klines
+            tail = closed[-48:]
+            candles = []
+            for k in tail:
+                ts_sec = int(k[0]) // 1000 if int(k[0]) > 10_000_000_000 else int(k[0])
+                vol = float(k[5]) if len(k) > 5 else 0.0
+                tb = float(k[9]) if len(k) > 9 else vol * 0.5
+                candles.append(
+                    {
+                        "ts": ts_sec,
+                        "time": datetime.utcfromtimestamp(ts_sec).strftime("%H:%M"),
+                        "open": round(float(k[1]), 2),
+                        "high": round(float(k[2]), 2),
+                        "low": round(float(k[3]), 2),
+                        "close": round(float(k[4]), 2),
+                        "volume": round(vol, 3),
+                        "taker_buy_ratio": round(tb / max(vol, 1e-8), 4),
+                    }
+                )
+            self._send_json(
+                {
+                    "ok": True,
+                    "symbol": FINAL_AGENT.symbol,
+                    "interval": "5m",
+                    "open_candle_excluded": len(klines) > 10,
+                    "price_to_beat": POLY_5M_SYNC_CACHE.get("price_to_beat"),
+                    "candles": candles,
+                    "recent_orders": FINAL_AGENT.db.get_recent_orders(limit=20),
+                }
+            )
+            return
+
+        if path == "/api/audit/verify_chain":
+            self._send_json(
+                {
+                    "ok": True,
+                    "chain": FINAL_AGENT.db.verify_audit_chain(),
+                    "agent_weights_current": dict(getattr(FINAL_AGENT, "agent_weights", {})),
+                    "agent_weight_history": FINAL_AGENT.db.get_agent_weight_history(limit=15),
+                }
+            )
+            return
+
+        if path == "/api/audit/decision":
+            raw_id = query.get("id", [None])[0]
+            dec_id = int(raw_id) if (raw_id is not None and str(raw_id).isdigit()) else None
+            self._send_json(FINAL_AGENT.db.reconstruct_decision_trace(decision_id=dec_id))
+            return
+
+        if path == "/api/model/benchmark":
+            bench_path = os.path.join(BASE_DIR, "evidence", "model_benchmark_report.json")
+            if os.path.exists(bench_path):
+                try:
+                    with open(bench_path, "r", encoding="utf-8") as bf:
+                        self._send_json(json.load(bf))
+                    return
+                except Exception:
+                    pass
+            from model_evaluation import run_walk_forward_benchmark, save_benchmark_report
+
+            rep = run_walk_forward_benchmark()
+            save_benchmark_report(rep, bench_path)
+            self._send_json(rep)
+            return
+
+        if path == "/api/patterns":
+            klines, poly_prob = self._get_current_klines_and_poly_prob()
+            book_metrics = dict(self._get_current_book_metrics(poly_prob=poly_prob) or {})
+            if "clob_ofi_15s" not in book_metrics and POLY_5M_SYNC_CACHE.get("clob_ofi_15s") is not None:
+                book_metrics["clob_ofi_15s"] = POLY_5M_SYNC_CACHE.get("clob_ofi_15s", 0.0)
+            db_stats = FINAL_AGENT.db.get_pattern_summary()
+            analysis = FINAL_AGENT.pattern_explorer.analyze(
+                closed_klines=klines[:-1] if len(klines) > 10 else klines,
+                clob_l2=book_metrics,
+                db_stats=db_stats,
+            )
+            self._send_json(
+                {
+                    "ok": True,
+                    "pattern_explorer": analysis,
+                    "sqlite_summary": db_stats,
+                }
+            )
             return
 
         if path == "/api/markets":
@@ -1270,6 +1533,19 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
             )
             result["token_id"] = token_id
             result["poly_5m_sync"] = POLY_5M_SYNC_CACHE
+            try:
+                pe_book = dict(book_metrics or {})
+                if "clob_ofi_15s" not in pe_book and POLY_5M_SYNC_CACHE.get("clob_ofi_15s") is not None:
+                    pe_book["clob_ofi_15s"] = POLY_5M_SYNC_CACHE.get("clob_ofi_15s", 0.0)
+                pattern_eval = FINAL_AGENT.pattern_explorer.analyze(
+                    closed_klines=klines[:-1] if len(klines) > 10 else klines,
+                    clob_l2=pe_book,
+                    db_stats=FINAL_AGENT.db.get_pattern_summary(),
+                )
+                FINAL_AGENT.last_pattern_context = pattern_eval
+                result["pattern_explorer"] = pattern_eval
+            except Exception:
+                result["pattern_explorer"] = FINAL_AGENT.last_pattern_context
             if path == "/api/compare":
                 cache_key = f"{query.get('token_id', [''])[0]}:{threshold}"
                 with _COMPARE_CACHE_LOCK:

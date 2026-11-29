@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Laya AI v1.8.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
+  <title>Laya AI v2.0.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
   <script type="application/ld+json" id="polymarketSchemaJsonLd">
   {
     "@context": "https://schema.org",
@@ -939,10 +939,10 @@
       user-select: none;
     }
 
-    /* OFICINA QUANT (2x LAYA + CEREBRO QWEN) */
+    /* OFICINA QUANT (3x LAYA + CEREBRO QWEN) */
     .office-conf-strip {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
       margin-top: 10px;
     }
@@ -1375,7 +1375,7 @@
       <div class="brand">
         <div class="btc-badge">&#8383;</div>
         <div>
-          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v1.8.0</span></h1>
+          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v2.0.0</span></h1>
           <p id="windowSubtitle">Sincronizado en Tiempo Real (60 FPS) &bull; Ventana 5 Minutos</p>
         </div>
       </div>
@@ -1384,7 +1384,8 @@
         <div class="control-group">
           <label for="oracleSelect">Fuente Precio Real</label>
           <select id="oracleSelect">
-            <option value="coinbase" selected>Coinbase BTC-USD (Spot Directo)</option>
+            <option value="polymarket_rtds" selected>Polymarket RTDS Chainlink BTC/USD (Directo)</option>
+            <option value="coinbase">Coinbase BTC-USD (Respaldo Spot)</option>
           </select>
         </div>
 
@@ -1608,7 +1609,7 @@
                   <input
                     id="customTakeProfitPctInput"
                     type="number"
-                    min="1"
+                    min="4"
                     max="100"
                     step="0.5"
                     value="12.0"
@@ -1624,7 +1625,7 @@
                   <input
                     id="customStopLossPctInput"
                     type="number"
-                    min="2"
+                    min="8"
                     max="35"
                     step="0.5"
                     value="12.0"
@@ -1650,8 +1651,9 @@
           <button id="btnResetBank" class="btn-ghost" style="padding:8px 10px;font-size:0.75rem;">🔄 Reset</button>
         </div>
 
-        <label style="font-size:0.74rem;color:#cbd5e1;display:flex;align-items:center;gap:7px;cursor:pointer;background:var(--bg-surface);border:1px solid var(--border);padding:6px 10px;border-radius:8px;">
-          <input type="checkbox" id="autoBetCheck" /> Piloto Automático Laya &bull; Bloqueo &lt;60s
+        <label style="font-size:0.74rem;color:#cbd5e1;display:flex;align-items:center;gap:7px;cursor:pointer;background:var(--bg-surface);border:1px solid var(--border);padding:6px 10px;border-radius:8px;flex-wrap:wrap;">
+          <input type="checkbox" id="autoBetCheck" /> Piloto Unificado (Permiso CIO + Bloqueo &lt;60s)
+          <span class="conf-pill" id="circuitBreakerBadge" style="margin-left:auto;font-size:0.66rem;">🛡️ Racha 0/3 &bull; DD 0.0%</span>
         </label>
 
         <!-- MÉTRICAS ESENCIALES DEL TERMINAL (2x2) -->
@@ -1685,7 +1687,7 @@
         </div>
 
         <p style="font-size:0.7rem;color:#94a3b8;margin:0;" id="betHelperNotice">
-          Opera automáticamente si Punto 1 y Punto 2 superan 85%. Último minuto (&lt;60s) deshabilitado.
+          Opera automáticamente si Punto 1, Punto 2 y MLP superan 85%. Último minuto (&lt;60s) deshabilitado.
         </p>
 
         <div style="background:var(--bg-surface);border:1px solid var(--border);border-radius:10px;padding:7px 10px;">
@@ -1728,8 +1730,8 @@
               <span id="barP1Value" style="color:#c084fc;font-family:'Consolas',monospace;">0.0%</span>
             </div>
             <div class="reliability-track">
-              <span class="threshold-85-tag">85%</span>
-              <div class="threshold-85-marker"></div>
+              <span class="threshold-85-tag" style="left:76%;">76%</span>
+              <div class="threshold-85-marker" style="left:76%;"></div>
               <div class="reliability-fill" id="barP1Fill" style="width:0%;background:linear-gradient(90deg,#7c3aed,#a855f7);"></div>
             </div>
           </div>
@@ -1740,9 +1742,21 @@
               <span id="barP2Value" style="color:#38bdf8;font-family:'Consolas',monospace;">0.0%</span>
             </div>
             <div class="reliability-track">
+              <span class="threshold-85-tag" style="left:76%;">76%</span>
+              <div class="threshold-85-marker" style="left:76%;"></div>
+              <div class="reliability-fill" id="barP2Fill" style="width:0%;background:linear-gradient(90deg,#0284c7,#38bdf8);"></div>
+            </div>
+          </div>
+
+          <div class="reliability-bar-item">
+            <div class="reliability-head">
+              <span id="barMlpTitle">Punto 3 &mdash; MLP-Lags24 + XGBoost: Fiabilidad Neuronal</span>
+              <span id="barMlpValue" style="color:#f472b6;font-family:'Consolas',monospace;">0.0%</span>
+            </div>
+            <div class="reliability-track">
               <span class="threshold-85-tag">85%</span>
               <div class="threshold-85-marker"></div>
-              <div class="reliability-fill" id="barP2Fill" style="width:0%;background:linear-gradient(90deg,#0284c7,#38bdf8);"></div>
+              <div class="reliability-fill" id="barMlpFill" style="width:0%;background:linear-gradient(90deg,#db2777,#f472b6);"></div>
             </div>
           </div>
 
@@ -1773,6 +1787,13 @@
               <strong id="officeLaya2Conf" style="color:#38bdf8;font-family:'Consolas',monospace;">--%</strong>
             </div>
             <div class="office-conf-chip-note" id="officeLaya2Note">Evaluando spread y Kelly...</div>
+          </div>
+          <div class="office-conf-chip">
+            <div class="office-conf-chip-head">
+              <span>🎯 Laya-3 (OFI + Meta-Bandit)</span>
+              <strong id="officeLaya3Conf" style="color:#fbbf24;font-family:'Consolas',monospace;">0.0%</strong>
+            </div>
+            <div class="office-conf-chip-note" id="officeLaya3Note">W: L1 45% • L2 30% • OFI 25% (0/10)</div>
           </div>
           <div class="office-conf-chip">
             <div class="office-conf-chip-head">
@@ -1908,6 +1929,130 @@
       </div>
     </section>
 
+    <!-- FILA 2C: MOTOR DE EJECUCIÓN REAL CLOB -->
+    <section class="chart-card" data-ws-section="orderbook" style="margin-bottom:16px;">
+      <div class="chart-header">
+        <h2>🎯 Motor de Ejecución Real CLOB (Maker / Taker)</h2>
+        <span class="conf-pill" id="execStatePill">NO OPERAR</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:8px;">
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Entrada / Orden</div>
+          <div class="edge-stat-val" id="execEntryPriceVal" style="color:#fbbf24;font-size:0.95rem;">--</div>
+        </div>
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Best Bid / Ask</div>
+          <div class="edge-stat-val" id="execBidAskVal" style="color:#38bdf8;font-size:0.95rem;">-- / --</div>
+        </div>
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Spread / Liquidez L1</div>
+          <div class="edge-stat-val" id="execSpreadLiqVal" style="color:#cbd5e1;font-size:0.95rem;">--</div>
+        </div>
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">PnL Neto Est. (c/Fee)</div>
+          <div class="edge-stat-val" id="execEstPnlVal" style="color:#94a3b8;font-size:0.95rem;">$0.00 (0.00%)</div>
+        </div>
+      </div>
+      <div id="execJustificationText" style="margin-top:10px;font-size:0.78rem;color:#cbd5e1;background:var(--bg-surface);padding:8px 12px;border-radius:8px;border:1px solid var(--border);">
+        Esperando cotización CLOB en vivo y señal Dual &gt;85% con Spread &le; $0.02.
+      </div>
+    </section>
+
+    <!-- FILA 2D: EXPLORADOR DE PATRONES 5M + SQLITE WILSON -->
+    <section class="chart-card" data-ws-section="orderbook" style="margin-bottom:16px;">
+      <div class="chart-header">
+        <h2>🔍 Explorador de Patrones (5m + SQLite)</h2>
+        <span class="conf-pill" id="patternJudgmentPill">NEUTRAL</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:8px;">
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Patrón Activo</div>
+          <div class="edge-stat-val" id="patternActiveVal" style="color:#c084fc;font-size:0.9rem;">--</div>
+        </div>
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Sesgo / Volatilidad</div>
+          <div class="edge-stat-val" id="patternBiasRegimeVal" style="color:#38bdf8;font-size:0.9rem;">-- / --</div>
+        </div>
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Win Rate / Wilson</div>
+          <div class="edge-stat-val" id="patternWinRateVal" style="color:#fbbf24;font-size:0.9rem;">--% / --% (n=0)</div>
+        </div>
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Top Patrón Histórico</div>
+          <div class="edge-stat-val" id="patternTopSummaryVal" style="color:#cbd5e1;font-size:0.84rem;">Cargando...</div>
+        </div>
+      </div>
+      <div id="patternSummaryNote" style="margin-top:10px;font-size:0.78rem;color:#cbd5e1;background:var(--bg-surface);padding:8px 12px;border-radius:8px;border:1px solid var(--border);">
+        Minado causal en velas cerradas 5m + historial SQLite con cota inferior de Wilson.
+      </div>
+    </section>
+
+    <!-- FILA 2D-BIS: GRÁFICO DE VELAS JAPONESAS 5M (OHLCV + EMA9 + MARCADORES) -->
+    <section class="chart-card" id="ohlcvCandlesSection" data-ws-section="orderbook" style="margin-bottom:16px;">
+      <div class="chart-header">
+        <h2>🕯️ Gráfico de Velas Cerradas BTC 5m (OHLCV + EMA9 + Señales)</h2>
+        <span class="conf-pill" id="ohlcvMetaPill">5m OHLCV &bull; Solo velas cerradas</span>
+      </div>
+      <div style="position:relative;width:100%;height:230px;margin-top:8px;">
+        <canvas id="candlesOhlcvCanvas" style="width:100%;height:100%;display:block;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid var(--border);"></canvas>
+      </div>
+    </section>
+
+    <!-- FILA 2E: DICTAMEN DEL CEREBRO CIO (QWEN) Y BITÁCORA RECIENTE -->
+    <section class="chart-card" id="cioVerdictSection" data-ws-section="agent" style="margin-bottom:16px;">
+      <div class="chart-header">
+        <h2>🧠 Dictamen del Cerebro CIO (Qwen)</h2>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="conf-pill pass" id="auditChainBadge" style="font-size:0.68rem;">🔐 Bitácora SHA-256: Verificando...</span>
+          <span class="conf-pill" id="cioModelLatencyPill" style="border-color:rgba(245,158,11,0.45);color:#fbbf24;">qwen3:4b &bull; -- ms</span>
+          <span class="conf-pill" id="cioVerdictActionPill">HOLD</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-top:8px;">
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Propuesta CIO &rarr; Final</div>
+          <div class="edge-stat-val" id="cioVsFinalVal" style="color:#c084fc;font-size:0.9rem;">HOLD &rarr; HOLD</div>
+        </div>
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Consenso / Dirección</div>
+          <div class="edge-stat-val" id="cioConsensusSideVal" style="color:#38bdf8;font-size:0.9rem;">--% &bull; --</div>
+        </div>
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Estado Barrera Riesgo</div>
+          <div class="edge-stat-val" id="cioRiskStatusVal" style="color:#fbbf24;font-size:0.86rem;">--</div>
+        </div>
+        <div class="edge-stat-cell">
+          <div class="edge-stat-lbl">Ciclo / Vela 5m</div>
+          <div class="edge-stat-val" id="cioCandleCycleVal" style="color:#cbd5e1;font-size:0.86rem;">--</div>
+        </div>
+      </div>
+      <div style="margin-top:10px;background:rgba(168,85,247,0.08);border:1px solid rgba(168,85,247,0.28);border-left:3px solid #a855f7;padding:9px 12px;border-radius:8px;">
+        <div style="font-size:0.7rem;font-weight:700;color:#c084fc;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:3px;">Justificación del CIO</div>
+        <div id="cioJustificationBox" style="font-size:0.8rem;color:#e2e8f0;line-height:1.4;">
+          Esperando primer ciclo de evaluación del Cerebro CIO...
+        </div>
+        <div id="cioRiskReasonLine" style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(148,163,184,0.16);font-size:0.74rem;color:#94a3b8;">
+          Barrera determinista: sin novedades aún.
+        </div>
+      </div>
+      <div style="overflow-x:auto;margin-top:10px;">
+        <table style="width:100%;font-size:0.76rem;">
+          <thead>
+            <tr>
+              <th>Vela</th>
+              <th>CIO</th>
+              <th>Final</th>
+              <th>Barrera Riesgo</th>
+              <th>Justificación</th>
+            </tr>
+          </thead>
+          <tbody id="cioRecentDecisionsBody">
+            <tr class="empty-row"><td colspan="5">Esperando dictámenes recientes del CIO en SQLite...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- FILA 3: PANEL LIMPIO DEL AGENTE IA LOCAL (OLLAMA) -->
     <div id="agentPanelRoot" data-ws-section="agent"></div>
 
@@ -1931,7 +2076,7 @@
             <th>Hora</th>
             <th>Dirección</th>
             <th>BTC Entrada &rarr; Salida</th>
-            <th>Confianza Laya</th>
+            <th>Cuota Ask&rarr;Bid (IA)</th>
             <th>Inversión ($ USD)</th>
             <th>Resultado</th>
             <th>ROI Neto</th>
@@ -1973,7 +2118,7 @@
         <div>
           <h2>🌌 Constelación de Arquitectura Completa (Flujo en Tiempo Real)</h2>
           <p style="font-size:0.78rem;color:var(--text-muted);">
-            7 nodos vivos (Oráculos/CLOB &rarr; <strong id="constellationArchLabel" style="color:#c084fc;">MLP-Lags24 + XGBoost Prior</strong> &rarr; Laya-1 &rarr; Laya-2 &rarr; Qwen CIO &rarr; Barrera Riesgo &rarr; Paper/SQLite) y paquetes de datos en tiempo real.
+            8 nodos vivos por evento real (Poly RTDS/CLOB &rarr; <strong id="constellationArchLabel" style="color:#c084fc;">MLP-Lags24 + XGBoost Prior</strong> &rarr; Laya-1 &rarr; Laya-2 &rarr; Laya-3 OFI/Bandit &rarr; Qwen CIO &rarr; Barrera Riesgo CLOB &rarr; Maker/Taker + SQLite).
           </p>
         </div>
         <span style="font-size:0.76rem;color:var(--poly-blue);font-weight:600;" id="statusFooter">
@@ -1998,7 +2143,7 @@
     let rlChartInstance = null;
     let equityChartInstance = null;
 
-    let currentOracle = 'coinbase';
+    let currentOracle = 'polymarket_rtds';
     let windowOffsetSec = 0;
     let customPolySlug = '';
     let manualPriceToBeat = null;
@@ -2051,10 +2196,16 @@
     let lastSyncCalibPct = 91.13;
     let point1ModelConfPct = 0.0;
     let point2RiskConfPct = 0.0;
+    let mlpConfPct = 91.1;
     let dual85Passed = false;
+    let lastAutoCioQueryMs = 0;
+    const AUTO_CIO_REQUERY_COOLDOWN_MS = 35000;
     let isLastMinuteLocked = false;
     let remainingWindowSec = 300;
     let autoOperatedWindowBucket = 0;
+    const MAX_AUTO_ENTRY_ASK_CENTS = 68;
+    const MIN_AUTO_ENTRY_ASK_CENTS = 38;
+    const LIVE_EXEC_THRESHOLD_PCT = 76.0;
 
     // Buffers en tiempo real (últimos 60 puntos + motor continuo 60 FPS)
     const MAX_POINTS = 60;
@@ -2093,11 +2244,168 @@
     let lastSyncBrierAfter = 0.0887;
     let latestOfficeDesk = null;
     let realClobQuoteTs = 0;
+    let realClobQuoteTokenId = '';
+    let realClobQuoteBucket = 0;
     let realUpBestBidCents = 0;
     let realUpBestAskCents = 0;
     let realDownBestBidCents = 0;
     let realDownBestAskCents = 0;
+    let realUpMicropriceCents = 0;
+    let realDownMicropriceCents = 0;
+    let lastSyncWeightedObi = 0.0;
+    let lastSyncBookToxic = false;
+    let currentClobOfiNorm = 0.0;
+    let currentClobOfiRaw = 0.0;
+    let prevClobL1Up = null;
+    let ofiTickBuffer = [];
+    let lastWsOfiMs = 0;
+    let lastPolyRtdsTickMs = 0;
+    let lastChainlinkRtdsMs = 0;
+    let polyRtdsPingTimer = null;
+    let polyRtdsReconnectTimer = null;
+    const META_BANDIT_UPDATE_EVERY = 10;
+    const DEFAULT_META_BANDIT_WEIGHTS = { laya1: 0.45, laya2: 0.30, ofi1s: 0.25 };
+    let metaBanditState = {
+      weights: { ...DEFAULT_META_BANDIT_WEIGHTS },
+      pending: [],
+      totalUpdates: 0,
+      lastAcc: { laya1: 0.5, laya2: 0.5, ofi1s: 0.5 }
+    };
+    let latestBanditSignals = { s1: 0.0, s2: 0.0, s3: 0.0, score: 0.0 };
+    let pendingEntryOrder = null;
+    let lastExecReport = {
+      state: 'NO OPERAR',
+      entry: '--',
+      bid: '--',
+      ask: '--',
+      spread: '--',
+      remSec: 300,
+      pnlText: '$0.00 (0.00%)',
+      reason: 'Esperando cotización real del libro CLOB.'
+    };
     let realClobSource = 'ESTIMADO';
+
+    function calcPolyTakerFeeUsd(shares, priceProb) {
+      const sh = Math.max(0, Number(shares) || 0);
+      const p = npClip(Number(priceProb) || 0.5, 0.001, 0.999);
+      return +(sh * 0.05 * p * (1.0 - p)).toFixed(4);
+    }
+
+    function getBestBidLiquidity(dir) {
+      if (!latestOrderbookL2) return { bidSize: 0, askSize: 0 };
+      const bids = dir === 'UP'
+        ? (latestOrderbookL2.up_bids || latestOrderbookL2.bids || [])
+        : (latestOrderbookL2.down_bids || latestOrderbookL2.bids || []);
+      const asks = dir === 'UP'
+        ? (latestOrderbookL2.up_asks || latestOrderbookL2.asks || [])
+        : (latestOrderbookL2.down_asks || latestOrderbookL2.asks || []);
+      const bidSize = bids.length ? (Number(bids[0].size) || 0) : 0;
+      const askSize = asks.length ? (Number(asks[0].size) || 0) : 0;
+      return { bidSize, askSize };
+    }
+
+    function resetLiveClobQuotes() {
+      realClobQuoteTs = 0;
+      realClobQuoteTokenId = '';
+      realClobQuoteBucket = 0;
+      realUpBestBidCents = 0;
+      realUpBestAskCents = 0;
+      realDownBestBidCents = 0;
+      realDownBestAskCents = 0;
+      realUpMicropriceCents = 0;
+      realDownMicropriceCents = 0;
+      prevClobL1Up = null;
+      ofiTickBuffer = [];
+      currentClobOfiNorm = 0.0;
+      currentClobOfiRaw = 0.0;
+      lastWsOfiMs = 0;
+      pendingEntryOrder = null;
+      realClobSource = 'ESTIMADO';
+    }
+
+    function pushClobL1ForOfi(bidP, bidSz, askP, askSz) {
+      if (!(bidP > 0.01 && askP < 0.99 && bidP < askP && bidSz > 0 && askSz > 0)) return;
+      const nowMs = Date.now();
+      if (!prevClobL1Up) {
+        prevClobL1Up = { bidP, bidSz, askP, askSz };
+        return;
+      }
+      const dBid = bidP > prevClobL1Up.bidP
+        ? bidSz
+        : (Math.abs(bidP - prevClobL1Up.bidP) <= 1e-6 ? (bidSz - prevClobL1Up.bidSz) : -prevClobL1Up.bidSz);
+      const dAsk = askP > prevClobL1Up.askP
+        ? -prevClobL1Up.askSz
+        : (Math.abs(askP - prevClobL1Up.askP) <= 1e-6 ? (askSz - prevClobL1Up.askSz) : askSz);
+      const ofiStep = dBid - dAsk;
+      const depthL1 = Math.max(1.0, bidSz + askSz);
+      prevClobL1Up = { bidP, bidSz, askP, askSz };
+
+      ofiTickBuffer.push({ ts: nowMs, ofi: ofiStep, depth: depthL1 });
+      const cutoff = nowMs - 15000;
+      while (ofiTickBuffer.length > 0 && (ofiTickBuffer[0].ts < cutoff || ofiTickBuffer.length > 60)) {
+        ofiTickBuffer.shift();
+      }
+      let sumOfi = 0.0;
+      let sumDepth = 0.0;
+      for (let i = 0; i < ofiTickBuffer.length; i++) {
+        sumOfi += ofiTickBuffer[i].ofi;
+        sumDepth += ofiTickBuffer[i].depth;
+      }
+      const avgDepth = sumDepth / Math.max(1, ofiTickBuffer.length);
+      currentClobOfiRaw = +sumOfi.toFixed(1);
+      currentClobOfiNorm = +npClip(sumOfi / (avgDepth * 3.0 + 1e-8), -1.0, 1.0).toFixed(4);
+      lastWsOfiMs = nowMs;
+    }
+
+    function recordMetaBanditOutcome(betObj, won) {
+      if (!betObj || !betObj.entry_bandit) return;
+      const eb = betObj.entry_bandit;
+      const dirSign = betObj.direction === 'UP' ? 1 : -1;
+      const realizedSign = won ? dirSign : -dirSign;
+      const scoreExpert = (sigVal) => {
+        const v = Number(sigVal) || 0;
+        if (Math.abs(v) < 0.05) return 0.5;
+        return (v >= 0 ? 1 : -1) === realizedSign ? 1.0 : 0.0;
+      };
+      metaBanditState.pending.push({
+        laya1: scoreExpert(eb.s1),
+        laya2: scoreExpert(eb.s2),
+        ofi1s: scoreExpert(eb.s3)
+      });
+      if (metaBanditState.pending.length >= META_BANDIT_UPDATE_EVERY) {
+        const nBatch = metaBanditState.pending.length;
+        const acc = { laya1: 0.0, laya2: 0.0, ofi1s: 0.0 };
+        metaBanditState.pending.forEach(item => {
+          acc.laya1 += item.laya1;
+          acc.laya2 += item.laya2;
+          acc.ofi1s += item.ofi1s;
+        });
+        acc.laya1 /= nBatch;
+        acc.laya2 /= nBatch;
+        acc.ofi1s /= nBatch;
+        metaBanditState.lastAcc = {
+          laya1: +acc.laya1.toFixed(3),
+          laya2: +acc.laya2.toFixed(3),
+          ofi1s: +acc.ofi1s.toFixed(3)
+        };
+
+        const eta = 0.35;
+        const w = metaBanditState.weights;
+        const rawW = {
+          laya1: npClip(w.laya1 * Math.exp(eta * (acc.laya1 - 0.5)), 0.10, 0.70),
+          laya2: npClip(w.laya2 * Math.exp(eta * (acc.laya2 - 0.5)), 0.10, 0.70),
+          ofi1s: npClip(w.ofi1s * Math.exp(eta * (acc.ofi1s - 0.5)), 0.10, 0.70)
+        };
+        const sumW = rawW.laya1 + rawW.laya2 + rawW.ofi1s;
+        metaBanditState.weights = {
+          laya1: +(rawW.laya1 / sumW).toFixed(4),
+          laya2: +(rawW.laya2 / sumW).toFixed(4),
+          ofi1s: +(1.0 - (rawW.laya1 / sumW) - (rawW.laya2 / sumW)).toFixed(4)
+        };
+        metaBanditState.totalUpdates += 1;
+        metaBanditState.pending = [];
+      }
+    }
     let currentKellyFractionPct = 0.0;
     const SIM_STORAGE_KEY = 'laya_poly_sim_state_v1';
     const SOUND_STORAGE_KEY = 'laya_sound_enabled_v1';
@@ -2106,7 +2414,29 @@
       const savedSound = localStorage.getItem(SOUND_STORAGE_KEY);
       if (savedSound === 'false') soundAlertsEnabled = false;
     } catch (_) {}
+    const MAX_AUTO_TRADES_PER_WINDOW = 2;
+    const LOSS_COOLDOWN_MS = 40000;
+    const WIN_COOLDOWN_MS = 15000;
+    const SL_GRACE_SEC = 10.0;
+    const SL_GRACE_MIN_TICKS = 6;
+    const MAX_CONSECUTIVE_LOSSES = 3;
+    const STREAK_PAUSE_MS = 300000;
+    const MAX_SESSION_DRAWDOWN_PCT = 3.0;
     let lastAutoCloseMs = 0;
+    let lastAutoCloseWon = true;
+    let autoTradesInWindowCount = 0;
+    let autoTradesWindowBucket = 0;
+    let lastLossDirInWindow = '';
+    let lastLossWindowBucket = 0;
+    let latestPatternBlocked = false;
+    let unifiedAgentStatus = 'RUNNING';
+    let cioPermit = { action: 'HOLD', finalAction: 'HOLD', allowedSide: 'NEUTRAL', riskStatus: 'OK_HOLD', cycleNum: 0, updatedMs: 0 };
+    let latestCioBlocked = true;
+    let consecutiveLossStreak = 0;
+    let circuitBreakerUntilMs = 0;
+    let circuitBreakerTripped = false;
+    let circuitBreakerReason = '';
+    let sessionPeakBankroll = 1000.0;
     let tradeAudioCtx = null;
 
     function _getAudioCtx() {
@@ -2259,8 +2589,8 @@
 
     function updateStakePreviewUI() {
       const stakePct = npClip(Number(userStakePct) || 5.0, 0.5, 20.0);
-      const stopPct = npClip(Number(userStopLossPct) || 12.0, 2.0, 35.0);
-      const tpPct = npClip(Number(userTakeProfitPct) || 12.0, 1.0, 100.0);
+      const stopPct = npClip(Number(userStopLossPct) || 12.0, 8.0, 35.0);
+      const tpPct = npClip(Number(userTakeProfitPct) || 12.0, 4.0, 100.0);
       const symTicks = Math.max(LOSS_REVERSAL_MIN_TICKS, Number(lastLossCloseTicks) || LOSS_REVERSAL_MIN_TICKS);
       const usdSim = (Math.max(0, virtualBankroll) * (stakePct / 100.0));
       const paperEq = (window.__lastPaperEquityUsdc || 50000.0);
@@ -2313,7 +2643,13 @@
           userStopLossPct,
           userTakeProfitPct,
           useCustomStakePct,
-          lastLossCloseTicks
+          lastLossCloseTicks,
+          metaBanditState,
+          consecutiveLossStreak,
+          circuitBreakerUntilMs,
+          circuitBreakerTripped,
+          circuitBreakerReason,
+          sessionPeakBankroll
         }));
       } catch (_) {}
     }
@@ -2341,19 +2677,50 @@
           userStakePct = npClip(saved.userStakePct, 0.5, 20.0);
         }
         if (typeof saved.userStopLossPct === 'number' && isFinite(saved.userStopLossPct)) {
-          userStopLossPct = npClip(saved.userStopLossPct, 2.0, 35.0);
+          userStopLossPct = npClip(saved.userStopLossPct, 8.0, 35.0);
         }
         if (typeof saved.userTakeProfitPct === 'number' && isFinite(saved.userTakeProfitPct)) {
-          userTakeProfitPct = npClip(saved.userTakeProfitPct, 1.0, 100.0);
+          userTakeProfitPct = npClip(saved.userTakeProfitPct, 4.0, 100.0);
         }
         if (typeof saved.lastLossCloseTicks === 'number' && isFinite(saved.lastLossCloseTicks)) {
           lastLossCloseTicks = Math.round(npClip(saved.lastLossCloseTicks, 6, 120));
+        }
+        if (saved.metaBanditState && typeof saved.metaBanditState === 'object' && saved.metaBanditState.weights) {
+          const mw = saved.metaBanditState.weights;
+          const l1 = Number(mw.laya1);
+          const l2 = Number(mw.laya2);
+          const l3 = Number(mw.ofi1s);
+          if (isFinite(l1) && isFinite(l2) && isFinite(l3) && (l1 + l2 + l3) > 0) {
+            metaBanditState = {
+              weights: { laya1: l1, laya2: l2, ofi1s: l3 },
+              pending: Array.isArray(saved.metaBanditState.pending) ? saved.metaBanditState.pending.slice(-10) : [],
+              totalUpdates: Number(saved.metaBanditState.totalUpdates) || 0,
+              lastAcc: saved.metaBanditState.lastAcc || { laya1: 0.5, laya2: 0.5, ofi1s: 0.5 }
+            };
+          }
         }
         if (typeof saved.useCustomStakePct === 'boolean') {
           useCustomStakePct = saved.useCustomStakePct;
         }
         if (saved.activeVirtualBet && typeof saved.activeVirtualBet === 'object') {
           activeVirtualBet = saved.activeVirtualBet;
+        }
+        if (typeof saved.consecutiveLossStreak === 'number' && isFinite(saved.consecutiveLossStreak)) {
+          consecutiveLossStreak = Math.max(0, Math.round(saved.consecutiveLossStreak));
+        }
+        if (typeof saved.circuitBreakerUntilMs === 'number' && isFinite(saved.circuitBreakerUntilMs)) {
+          circuitBreakerUntilMs = Math.max(0, saved.circuitBreakerUntilMs);
+        }
+        if (typeof saved.circuitBreakerTripped === 'boolean') {
+          circuitBreakerTripped = saved.circuitBreakerTripped;
+        }
+        if (typeof saved.circuitBreakerReason === 'string') {
+          circuitBreakerReason = saved.circuitBreakerReason;
+        }
+        if (typeof saved.sessionPeakBankroll === 'number' && isFinite(saved.sessionPeakBankroll)) {
+          sessionPeakBankroll = Math.max(virtualBankroll, saved.sessionPeakBankroll);
+        } else {
+          sessionPeakBankroll = Math.max(1000.0, virtualBankroll);
         }
       } catch (_) {}
 
@@ -2392,6 +2759,7 @@
       windowOffsetSec = parseInt(windowOffsetSelect.value, 10) || 0;
       polyOfficialEndDateMs = null;
       officialPolyPriceToBeat = null;
+      resetLiveClobQuotes();
       initInitialPriceHistory();
     });
 
@@ -2400,6 +2768,7 @@
         customPolySlug = customSlugInput.value.trim();
         polyOfficialEndDateMs = null;
         officialPolyPriceToBeat = null;
+        resetLiveClobQuotes();
         initInitialPriceHistory();
       });
     }
@@ -2437,7 +2806,7 @@
     // 0. Sincronizar el contrato exacto btc-updown-5m-{window_ts} en Polymarket usando el reloj UTC Atómico
     let polySyncInFlight = false;
     async function syncPolymarket5mContract() {
-      if (polySyncInFlight || document.hidden) return;
+      if (polySyncInFlight) return;
       polySyncInFlight = true;
       try {
         const qSlug = encodeURIComponent(customPolySlug || '');
@@ -2463,22 +2832,49 @@
             priceToBeat = officialPolyPriceToBeat;
           }
         }
+        let tokenChanged = false;
         if (sync.up_token_id && sync.up_token_id !== activeUpTokenId) {
+          tokenChanged = true;
+          resetLiveClobQuotes();
           activeUpTokenId = sync.up_token_id;
           activeDownTokenId = sync.down_token_id || '';
           subscribePolyClobTokens();
         }
         if (sync.up_cents && sync.down_cents && (sync.clob_source === 'clob_api_live' || sync.clob_source === 'gamma_outcome_prices')) {
-          const wsFresh = (Date.now() - realClobQuoteTs) < 2500 && realClobSource === 'clob_ws_live';
+          const wsFresh = !tokenChanged
+            && (Date.now() - realClobQuoteTs) < 2500
+            && realClobSource === 'clob_ws_live'
+            && realClobQuoteTokenId === activeUpTokenId
+            && realClobQuoteBucket === currentWindowStartBucket;
           if (!wsFresh) {
             currentUpCents = Math.max(1, Math.min(99, Math.round(Number(sync.up_cents))));
             currentDownCents = Math.max(1, Math.min(99, Math.round(Number(sync.down_cents))));
-            if (sync.up_best_bid) realUpBestBidCents = +(Number(sync.up_best_bid) * 100).toFixed(1);
-            if (sync.up_best_ask) realUpBestAskCents = +(Number(sync.up_best_ask) * 100).toFixed(1);
-            if (sync.down_best_bid) realDownBestBidCents = +(Number(sync.down_best_bid) * 100).toFixed(1);
-            if (sync.down_best_ask) realDownBestAskCents = +(Number(sync.down_best_ask) * 100).toFixed(1);
+            const upB = Number(sync.up_best_bid || 0);
+            const upA = Number(sync.up_best_ask || 0);
+            if (upB > 0.01 && upA < 0.99 && upB < upA && (upA - upB) <= 0.18) {
+              realUpBestBidCents = +(upB * 100).toFixed(1);
+              realUpBestAskCents = +(upA * 100).toFixed(1);
+            } else {
+              realUpBestBidCents = 0;
+              realUpBestAskCents = 0;
+            }
+            const dnB = Number(sync.down_best_bid || 0);
+            const dnA = Number(sync.down_best_ask || 0);
+            if (dnB > 0.01 && dnA < 0.99 && dnB < dnA && (dnA - dnB) <= 0.18) {
+              realDownBestBidCents = +(dnB * 100).toFixed(1);
+              realDownBestAskCents = +(dnA * 100).toFixed(1);
+            } else {
+              realDownBestBidCents = 0;
+              realDownBestAskCents = 0;
+            }
             realClobQuoteTs = Date.now();
+            realClobQuoteTokenId = activeUpTokenId || '';
+            realClobQuoteBucket = currentWindowStartBucket;
             realClobSource = sync.clob_source || 'clob_api_live';
+            if (window.emitConstellationPacket) {
+              window.emitConstellationPacket(0, 3, `API ${currentUpCents}¢/${currentDownCents}¢`, '#06b6d4');
+              window.emitConstellationPacket(0, 4, `OFI ${currentClobOfiNorm >= 0 ? '+' : ''}${(currentClobOfiNorm * 100).toFixed(0)}%`, '#fbbf24');
+            }
           }
           if (sync.clob_spread !== undefined) {
             lastSyncSpreadPct = +(Number(sync.clob_spread) * 100).toFixed(3);
@@ -2486,12 +2882,28 @@
           if (sync.clob_imbalance !== undefined) {
             lastSyncClobImbalance = Number(sync.clob_imbalance);
           }
+          if (sync.up_microprice) {
+            realUpMicropriceCents = +(Number(sync.up_microprice) * 100).toFixed(2);
+          }
+          if (sync.down_microprice) {
+            realDownMicropriceCents = +(Number(sync.down_microprice) * 100).toFixed(2);
+          }
+          lastSyncWeightedObi = sync.weighted_obi !== undefined ? Number(sync.weighted_obi) : lastSyncClobImbalance;
+          lastSyncBookToxic = Boolean(sync.book_toxic);
+          if ((Date.now() - lastWsOfiMs) > 3500 && sync.clob_ofi_norm !== undefined) {
+            currentClobOfiNorm = +Number(sync.clob_ofi_norm).toFixed(4);
+            currentClobOfiRaw = +Number(sync.clob_ofi_raw || 0.0).toFixed(1);
+          }
           if (Array.isArray(sync.up_bids) && sync.up_bids.length) {
             latestOrderbookL2 = {
               mid: sync.up_mid || (currentUpCents / 100.0),
+              microprice: sync.up_microprice || sync.up_mid || (currentUpCents / 100.0),
               spread: sync.clob_spread || 0.015,
               imbalance: sync.clob_imbalance || 0.0,
+              weighted_obi: lastSyncWeightedObi,
               depth_usd: sync.clob_depth_usd || 1850.0,
+              book_overround: sync.book_overround || sync.clob_spread || 0.015,
+              book_toxic: lastSyncBookToxic,
               bids: sync.up_bids,
               asks: sync.up_asks || [],
               up_bids: sync.up_bids,
@@ -2658,42 +3070,142 @@
               const isUp = assetId === activeUpTokenId;
               const isDown = activeDownTokenId && assetId === activeDownTokenId;
               if (!isUp && !isDown) return;
+              const validPair = bidP > 0.01 && askP < 0.99 && bidP < askP && (askP - bidP) <= 0.18;
               let midP = lastP;
-              if (bidP > 0 && askP > 0) midP = (bidP + askP) / 2.0;
+              if (validPair) midP = (bidP + askP) / 2.0;
               if (!midP || midP <= 0.01 || midP >= 0.99) return;
               if (isUp) {
                 currentUpCents = Math.round(midP * 100);
                 currentDownCents = Math.max(1, 100 - currentUpCents);
-                if (bidP > 0) realUpBestBidCents = +(bidP * 100).toFixed(1);
-                if (askP > 0) realUpBestAskCents = +(askP * 100).toFixed(1);
+                if (validPair) {
+                  realUpBestBidCents = +(bidP * 100).toFixed(1);
+                  realUpBestAskCents = +(askP * 100).toFixed(1);
+                }
               } else {
                 currentDownCents = Math.round(midP * 100);
                 currentUpCents = Math.max(1, 100 - currentDownCents);
-                if (bidP > 0) realDownBestBidCents = +(bidP * 100).toFixed(1);
-                if (askP > 0) realDownBestAskCents = +(askP * 100).toFixed(1);
+                if (validPair) {
+                  realDownBestBidCents = +(bidP * 100).toFixed(1);
+                  realDownBestAskCents = +(askP * 100).toFixed(1);
+                }
               }
-              realClobQuoteTs = Date.now();
-              realClobSource = 'clob_ws_live';
+              if (validPair) {
+                realClobQuoteTs = Date.now();
+                realClobQuoteTokenId = activeUpTokenId || '';
+                realClobQuoteBucket = currentWindowStartBucket;
+                realClobSource = 'clob_ws_live';
+                if (window.emitConstellationPacket) {
+                  window.emitConstellationPacket(0, 3, `WS ${currentUpCents}¢/${currentDownCents}¢`, '#06b6d4');
+                }
+              }
             };
             items.forEach(item => {
               if (Array.isArray(item.price_changes)) {
                 item.price_changes.forEach(pc => {
-                  applyAssetQuote(pc.asset_id, parseFloat(pc.best_bid || 0), parseFloat(pc.best_ask || 0), parseFloat(pc.price || 0));
+                  const bidPc = parseFloat(pc.best_bid || 0);
+                  const askPc = parseFloat(pc.best_ask || 0);
+                  applyAssetQuote(pc.asset_id, bidPc, askPc, parseFloat(pc.price || 0));
+                  const szPc = parseFloat(pc.size || 0);
+                  if (pc.asset_id === activeUpTokenId && bidPc > 0 && askPc > bidPc && szPc > 0) {
+                    const isBidSide = String(pc.side || '').toUpperCase() === 'BUY';
+                    const bSz = isBidSide ? szPc : (prevClobL1Up ? prevClobL1Up.bidSz : szPc);
+                    const aSz = isBidSide ? (prevClobL1Up ? prevClobL1Up.askSz : szPc) : szPc;
+                    pushClobL1ForOfi(bidPc, bSz, askPc, aSz);
+                  }
                 });
               }
               let bidP = parseFloat(item.best_bid || 0);
               let askP = parseFloat(item.best_ask || 0);
-              if ((!bidP || !askP) && Array.isArray(item.bids) && item.bids.length && Array.isArray(item.asks) && item.asks.length) {
-                bidP = Math.max(...item.bids.map(b => parseFloat(b.price || 0)));
-                askP = Math.min(...item.asks.map(a => parseFloat(a.price || 1)));
+              let bidSz = 0;
+              let askSz = 0;
+              if (Array.isArray(item.bids) && item.bids.length) {
+                const sortedB = item.bids.slice().sort((a, b) => parseFloat(b.price || 0) - parseFloat(a.price || 0));
+                if (!bidP) bidP = parseFloat(sortedB[0].price || 0);
+                bidSz = parseFloat(sortedB[0].size || 0);
+              }
+              if (Array.isArray(item.asks) && item.asks.length) {
+                const sortedA = item.asks.slice().sort((a, b) => parseFloat(a.price || 1) - parseFloat(b.price || 1));
+                if (!askP) askP = parseFloat(sortedA[0].price || 1);
+                askSz = parseFloat(sortedA[0].size || 0);
               }
               applyAssetQuote(item.asset_id, bidP, askP, parseFloat(item.price || 0));
+              if (item.asset_id === activeUpTokenId && bidP > 0 && askP > bidP && bidSz > 0 && askSz > 0) {
+                pushClobL1ForOfi(bidP, bidSz, askP, askSz);
+              }
             });
           } catch (_) {}
         };
       } catch (_) {}
 
-      // B) Coinbase BTC-USD WebSocket (Única fuente de precio real Spot Directo)
+      // B) Polymarket RTDS WebSocket Directo (Chainlink BTC/USD + Crypto Prices)
+      function connectPolyRtdsWs() {
+        if (polyRtdsPingTimer) { clearInterval(polyRtdsPingTimer); polyRtdsPingTimer = null; }
+        if (polyRtdsReconnectTimer) { clearTimeout(polyRtdsReconnectTimer); polyRtdsReconnectTimer = null; }
+        try {
+          if (polyRtdsWs && (polyRtdsWs.readyState === WebSocket.OPEN || polyRtdsWs.readyState === WebSocket.CONNECTING)) {
+            try { polyRtdsWs.close(); } catch (_) {}
+          }
+          polyRtdsWs = new WebSocket('wss://ws-live-data.polymarket.com');
+          polyRtdsWs.onopen = () => {
+            try {
+              polyRtdsWs.send(JSON.stringify({
+                action: 'subscribe',
+                subscriptions: [
+                  { topic: 'crypto_prices_chainlink', type: '*', filters: '{"symbol":"btc/usd"}' },
+                  { topic: 'crypto_prices', type: '*', filters: '{"symbol":"btcusdt"}' }
+                ]
+              }));
+            } catch (_) {}
+            polyRtdsPingTimer = setInterval(() => {
+              if (polyRtdsWs && polyRtdsWs.readyState === WebSocket.OPEN) {
+                try { polyRtdsWs.send('PING'); } catch (_) {}
+              }
+            }, 5000);
+          };
+          polyRtdsWs.onmessage = (ev) => {
+            if (!ev.data || ev.data === 'PONG') return;
+            try {
+              const msg = JSON.parse(ev.data);
+              const topic = String(msg.topic || '').toLowerCase();
+              const isChainlink = topic.includes('chainlink');
+              if (!isChainlink && topic !== 'crypto_prices') return;
+              const payload = msg.payload || {};
+              const sym = String(payload.symbol || '').toLowerCase();
+              if (sym && !sym.includes('btc')) return;
+
+              let px = parseFloat(payload.value != null ? payload.value : (payload.price != null ? payload.price : NaN));
+              if ((isNaN(px) || px <= 1000) && Array.isArray(payload.data) && payload.data.length) {
+                const lastPt = payload.data[payload.data.length - 1];
+                px = parseFloat(lastPt.value != null ? lastPt.value : lastPt.price);
+              }
+              if (isNaN(px) || px <= 1000) return;
+
+              const nowMs = Date.now();
+              if (isChainlink) {
+                lastChainlinkRtdsMs = nowMs;
+              } else if ((nowMs - lastChainlinkRtdsMs) < 2500) {
+                return;
+              }
+              lastPolyRtdsTickMs = nowMs;
+              if (currentOracle === 'polymarket_rtds') {
+                onNewRealtimeTick(px, isChainlink ? 'POLY-RTDS' : 'POLY-BIN');
+              }
+            } catch (_) {}
+          };
+          polyRtdsWs.onclose = () => {
+            if (polyRtdsPingTimer) { clearInterval(polyRtdsPingTimer); polyRtdsPingTimer = null; }
+            if (!polyRtdsReconnectTimer) {
+              polyRtdsReconnectTimer = setTimeout(connectPolyRtdsWs, 3000);
+            }
+          };
+          polyRtdsWs.onerror = () => {
+            try { polyRtdsWs.close(); } catch (_) {}
+          };
+        } catch (_) {}
+      }
+      connectPolyRtdsWs();
+
+      // C) Coinbase BTC-USD WebSocket (Modo manual Coinbase o Failover automático si RTDS no responde en >6s)
       try {
         coinbaseWs = new WebSocket('wss://ws-feed.exchange.coinbase.com');
         coinbaseWs.onopen = () => {
@@ -2708,7 +3220,12 @@
           if (msg.type === 'ticker' && msg.price) {
             const p = parseFloat(msg.price);
             if (!isNaN(p) && p > 1000) {
-              onNewRealtimeTick(p, 'COINBASE-USD');
+              const rtdsSilent = (Date.now() - lastPolyRtdsTickMs) > 6000;
+              if (currentOracle === 'coinbase') {
+                onNewRealtimeTick(p, 'COINBASE-USD');
+              } else if (currentOracle === 'polymarket_rtds' && rtdsSilent) {
+                onNewRealtimeTick(p, 'COINBASE-FB');
+              }
             }
           }
         };
@@ -2744,14 +3261,19 @@
       // Verificar si empezó una nueva ventana de 5 minutos en el reloj UTC Atómico Real
       const bucket = Math.floor((atomicNowMs + windowOffsetSec * 1000) / 300000);
       if (currentWindowStartBucket !== 0 && bucket !== currentWindowStartBucket) {
-        currentWindowStartBucket = bucket;
-        autoOperatedWindowBucket = 0;
-        lastAutoCloseMs = 0;
-        isLastMinuteLocked = false;
-        // Liquidar oficialmente al cierre de la vela de 5 minutos ($1.00/share si gana, $0.00 si pierde)
         if (activeVirtualBet) {
           settleVirtualBet(false);
         }
+        resetLiveClobQuotes();
+        currentWindowStartBucket = bucket;
+        autoOperatedWindowBucket = 0;
+        lastAutoCloseMs = 0;
+        lastAutoCloseWon = true;
+        autoTradesInWindowCount = 0;
+        autoTradesWindowBucket = bucket;
+        lastLossDirInWindow = '';
+        lastLossWindowBucket = 0;
+        isLastMinuteLocked = false;
         officialPolyPriceToBeat = null;
         if (!manualPriceToBeat) {
           priceToBeat = liveSpotPrice;
@@ -2769,6 +3291,12 @@
 
       // Ejecutar inferencia instantánea de Laya en cada micro-tick de mercado real
       recomputeLayaRealtime(true);
+      if (window.emitConstellationThrottled) {
+        window.emitConstellationThrottled('tick', 0, 1, `${sourceTag} $${Math.round(liveSpotPrice).toLocaleString('en-US')}`, '#38bdf8', 350);
+        window.emitConstellationThrottled('p1', 1, 2, `P1 ${point1ModelConfPct.toFixed(1)}%`, '#c084fc', 550);
+        window.emitConstellationThrottled('l2', 3, 6, `Spr ${lastSyncSpreadPct.toFixed(2)}%`, '#60a5fa', 650);
+        window.emitConstellationThrottled('l3', 4, 6, `OFI ${currentClobOfiNorm >= 0 ? '+' : ''}${(currentClobOfiNorm * 100).toFixed(0)}%`, '#fbbf24', 650);
+      }
 
       if (atomicNowMs - lastChartPushMs >= 500) {
         lastChartPushMs = atomicNowMs;
@@ -2831,8 +3359,14 @@
       }
       const tickStd = Math.sqrt(sumSq / n) || 2.5;
 
-      // Proyección Laya acotada y suavizada siguiendo de cerca al precio real BTC
-      const rawDelta = npClip(0.28 * vShort + 0.14 * vMed + 0.03 * distClamp, -3.5, 3.5);
+      // Proyección Laya acotada y suavizada incorporando Stoikov Microprice + OFI CLOB 15s en tiempo real
+      const hasLiveClobQuote = (Date.now() - realClobQuoteTs) < 8000
+        && realClobQuoteTs > 0
+        && realClobQuoteBucket === currentWindowStartBucket
+        && (!activeUpTokenId || realClobQuoteTokenId === activeUpTokenId);
+      const microDriftCents = (hasLiveClobQuote && realUpMicropriceCents > 0) ? (realUpMicropriceCents - currentUpCents) : 0.0;
+      const ofiLeadUsd = npClip(currentClobOfiNorm * 0.45, -0.55, 0.55);
+      const rawDelta = npClip(0.28 * vShort + 0.14 * vMed + 0.03 * distClamp + npClip(microDriftCents * 0.22, -0.65, 0.65) + ofiLeadUsd, -3.5, 3.5);
       const rawTargetLaya = pNow + rawDelta;
       const blendedLaya = layaPredictedPrice > 1000
         ? (0.65 * layaPredictedPrice + 0.35 * rawTargetLaya)
@@ -2853,7 +3387,6 @@
       layaBoolean = layaConfidence >= layaOptimalThreshold;
 
       // Cuotas dinámicas Up ¢ / Down ¢: priorizar cotización real CLOB API/WS, fallback sintético con τ
-      const hasLiveClobQuote = (Date.now() - realClobQuoteTs) < 8000 && realClobQuoteTs > 0;
       if (!hasLiveClobQuote) {
         const probSigma = Math.max(12.0, tickStd * 5.0 * Math.sqrt(Math.max(0.18, tauFrac)));
         const probUp = npClip(0.50 + (distFromBeat / probSigma) * 0.38, 0.06, 0.94);
@@ -2865,49 +3398,170 @@
       // Punto 1 (Modelo Predictivo Sencillo y Bien Calibrado): Platt/Signal + Fiabilidad (1 - Brier)
       point1ModelConfPct = +(npClip(0.55 * lastSyncCalibPct + 0.45 * (layaConfidence * 100.0), 0.0, 99.5)).toFixed(1);
 
-      // Punto 2 (Reglas Deterministas de Riesgo & Kelly Fraccional 0.25x usando liquidez y spread reales CLOB):
+      // Punto 2 (Riesgo Determinista, Spread <= $0.02, Liquidez Best Bid, Stoikov/Kelly y Cuota 15¢-75¢):
       const targetCents = layaTrend === 'UP' ? currentUpCents : currentDownCents;
-      const askProbEst = Math.min(0.98, Math.max(0.05, (targetCents + 1) / 100.0));
+      const liveAskForTrend = layaTrend === 'UP' ? realUpBestAskCents : realDownBestAskCents;
+      const liveBidForTrend = layaTrend === 'UP' ? realUpBestBidCents : realDownBestBidCents;
+      const hasTrendPair = hasLiveClobQuote && liveAskForTrend > 0.1 && liveBidForTrend > 0.1 && liveBidForTrend < liveAskForTrend;
+      const trendSpreadProb = hasTrendPair ? +((liveAskForTrend - liveBidForTrend) / 100.0).toFixed(3) : 0.999;
+      const effAskCents = hasTrendPair ? +liveAskForTrend.toFixed(1) : Math.min(98, Math.max(3, targetCents + 1));
+      const spreadTooWide = !hasTrendPair || trendSpreadProb > 0.020;
+      const { bidSize: trendBidSize } = getBestBidLiquidity(layaTrend);
+      const estStakeUsd = useCustomStakePct
+        ? Math.max(1.0, virtualBankroll * (npClip(Number(userStakePct) || 5.0, 0.5, 20.0) / 100.0))
+        : Math.max(1.0, virtualBankroll * 0.05);
+      const estSharesNeeded = estStakeUsd / Math.max(0.05, effAskCents / 100.0);
+      const minBidLiquidityOk = trendBidSize <= 0 ? false : (trendBidSize >= estSharesNeeded * 1.5);
+      const oddsOutOfBounds = (effAskCents > MAX_AUTO_ENTRY_ASK_CENTS) || (effAskCents < MIN_AUTO_ENTRY_ASK_CENTS);
+      const inGammaPinZone = (remainingWindowSec >= 60 && remainingWindowSec <= 85) && (Math.abs(liveSpotPrice - priceToBeat) < Math.max(4.5, tickStd * 1.5));
+      const halfSpreadProb = npClip(lastSyncSpreadPct / 200.0, 0.004, 0.04);
+      const pNet = Math.max(0.01, layaConfidence - halfSpreadProb);
+      const askProbEst = npClip(effAskCents / 100.0, 0.05, 0.98);
       const bOdds = Math.max(0.25, (1.0 - askProbEst) / askProbEst);
-      const kellyRaw = Math.max(0.0, (layaConfidence * bOdds - (1.0 - layaConfidence)) / bOdds);
+      const kellyRaw = (oddsOutOfBounds || spreadTooWide) ? 0.0 : Math.max(0.0, (pNet * bOdds - (1.0 - pNet)) / bOdds);
       currentKellyFractionPct = +(Math.min(8.0, kellyRaw * 0.25 * 100.0)).toFixed(2);
       const marginPts = virtualBankroll >= 10.0 ? 30.0 : (virtualBankroll >= 1.0 ? 15.0 : 0.0);
       const spreadPenalty = npClip((lastSyncSpreadPct - 0.8) * 5.5, 0.0, 16.0);
       const liqPts = npClip((lastSyncLiquidityScore / 100.0) * 30.0 - spreadPenalty + 3.0, 8.0, 30.0);
-      const edgePts = kellyRaw > 0 ? Math.min(1.0, kellyRaw / 0.28) * 40.0 : 0.0;
-      point2RiskConfPct = +(npClip(marginPts + liqPts + edgePts, 0.0, 99.5)).toFixed(1);
 
-      dual85Passed = (point1ModelConfPct > 85.0) && (point2RiskConfPct > 85.0);
+      // Laya-3: Meta-Bandit Contextual (inferencia rápida congelada de 3 expertos; pesos actualizados cada 10 cierres)
+      const s1Bandit = npClip((layaPredictedPrice - priceToBeat) / Math.max(8.0, tickStd * 3.0), -1.0, 1.0);
+      const s2Bandit = npClip((microDriftCents * 0.35) + (lastSyncWeightedObi * 0.75), -1.0, 1.0);
+      const s3Bandit = npClip(currentClobOfiNorm, -1.0, 1.0);
+      const mbW = metaBanditState.weights || DEFAULT_META_BANDIT_WEIGHTS;
+      const banditScore = (mbW.laya1 * s1Bandit) + (mbW.laya2 * s2Bandit) + (mbW.ofi1s * s3Bandit);
+      latestBanditSignals = { s1: s1Bandit, s2: s2Bandit, s3: s3Bandit, score: banditScore };
+      const trendSign = layaTrend === 'UP' ? 1 : -1;
+      const alignedBandit = banditScore * trendSign;
+      const flowBonusPts = alignedBandit > 0 ? npClip(alignedBandit * 22.0, 0.0, 18.0) : 0.0;
+      const edgePts = Math.min(40.0, (kellyRaw > 0 ? Math.min(1.0, kellyRaw / 0.14) * 40.0 : 0.0) + flowBonusPts);
 
-      // Porcentaje Compradores vs Vendedores en tiempo real (Presión Taker + Imbalance CLOB)
-      const localMomentumBuyers = 50.0 + npClip((vShort * 2.2 + vMed * 0.9) / Math.max(1.5, tickStd) * 16.0, -32.0, 32.0) + lastSyncClobImbalance * 18.0;
+      let rawP2 = npClip(marginPts + liqPts + edgePts, 0.0, 99.5);
+      const patternBlocked = !!(
+        latestPatternCtx &&
+        (latestPatternCtx.judgment === 'TRAP_AVOID' || latestPatternCtx.active_pattern === 'CHOP_SIDEWAYS')
+      );
+      latestPatternBlocked = patternBlocked;
+
+      const nowAtomicCb = getAtomicNowMs();
+      if (circuitBreakerUntilMs > 0 && nowAtomicCb >= circuitBreakerUntilMs) {
+        circuitBreakerUntilMs = 0;
+        consecutiveLossStreak = 0;
+        if (!circuitBreakerTripped) circuitBreakerReason = '';
+      }
+      const streakPauseRemSec = Math.max(0, Math.ceil((circuitBreakerUntilMs - nowAtomicCb) / 1000));
+      const circuitBreakerActive = circuitBreakerTripped || streakPauseRemSec > 0;
+      const cioExplicitSellVeto = (cioPermit.action === 'SELL');
+      const cioBlocked = cioExplicitSellVeto;
+      latestCioBlocked = cioBlocked;
+      const pilotEnabled = (unifiedAgentStatus === 'RUNNING') && !circuitBreakerActive;
+
+      if (alignedBandit >= 0.35) {
+        rawP2 = npClip(rawP2 + 2.5, 0.0, 99.5);
+      }
+      if (oddsOutOfBounds || spreadTooWide || !minBidLiquidityOk || lastSyncBookToxic || inGammaPinZone) {
+        rawP2 = Math.min(rawP2, 68.0);
+      } else if (alignedBandit <= -0.35 || patternBlocked || circuitBreakerActive) {
+        rawP2 = Math.min(rawP2, 74.0);
+      }
+      point2RiskConfPct = +rawP2.toFixed(1);
+      mlpConfPct = +(npClip(lastSyncCalibPct, 0.0, 99.5)).toFixed(1);
+
+      dual85Passed = (point1ModelConfPct >= LIVE_EXEC_THRESHOLD_PCT) && (point2RiskConfPct >= LIVE_EXEC_THRESHOLD_PCT) && (mlpConfPct >= 85.0);
+
+      // Re-consulta automática al CIO en segundo plano cuando las 4 barras pasan pero el CIO aún no estaba en BUY
+      if (
+        pilotEnabled
+        && dual85Passed
+        && cioPermit.action !== 'BUY'
+        && cioPermit.updatedMs > 0
+        && !isLastMinuteLocked
+        && !patternBlocked
+        && hasLiveClobQuote
+        && !spreadTooWide
+        && minBidLiquidityOk
+        && !oddsOutOfBounds
+        && (Date.now() - lastAutoCioQueryMs) >= AUTO_CIO_REQUERY_COOLDOWN_MS
+        && window.triggerAgentCycle
+      ) {
+        lastAutoCioQueryMs = Date.now();
+        window.triggerAgentCycle();
+      }
+
+      // Porcentaje Compradores vs Vendedores en tiempo real (Presión Taker + Weighted OBI + OFI CLOB 15s)
+      const localMomentumBuyers = 50.0 + npClip((vShort * 2.2 + vMed * 0.9) / Math.max(1.5, tickStd) * 16.0, -32.0, 32.0) + lastSyncWeightedObi * 14.0 + currentClobOfiNorm * 12.0;
       currentBuyersPct = +(npClip(0.65 * localMomentumBuyers + 0.35 * lastSyncBuyersPct, 5.0, 95.0)).toFixed(1);
       currentSellersPct = +(100.0 - currentBuyersPct).toFixed(1);
 
-      // Operación automática cuando Punto 1 > 85% y Punto 2 > 85% fuera del último minuto (<60s)
-      const cooldownOk = lastAutoCloseMs === 0 || (getAtomicNowMs() - lastAutoCloseMs) >= 12000;
-      const canEnterWindow = (autoOperatedWindowBucket !== currentWindowStartBucket) || (lastAutoCloseMs > 0 && cooldownOk);
-      if (!isLastMinuteLocked && dual85Passed && !activeVirtualBet && currentWindowStartBucket !== 0 && canEnterWindow && cooldownOk && virtualBankroll >= 1.0) {
+      // Gestión realista de orden Maker pendiente (solo llena si el Best Ask real cruza el precio límite)
+      if (pendingEntryOrder && !activeVirtualBet) {
+        const po = pendingEntryOrder;
+        const poAgeMs = Date.now() - po.created_ms;
+        const poAskCents = po.direction === 'UP' ? realUpBestAskCents : realDownBestAskCents;
+        const poBidCents = po.direction === 'UP' ? realUpBestBidCents : realDownBestBidCents;
+        const poAskProb = poAskCents > 0.1 ? +(poAskCents / 100.0).toFixed(3) : 0;
+        const poBidProb = poBidCents > 0.1 ? +(poBidCents / 100.0).toFixed(3) : 0;
+        const poValidLive = hasLiveClobQuote
+          && po.window_bucket === currentWindowStartBucket
+          && poAskProb > 0.001
+          && poBidProb > 0.001
+          && poBidProb < poAskProb;
+
+        if (isLastMinuteLocked || po.window_bucket !== currentWindowStartBucket || poAgeMs > 18000 || layaTrend !== po.direction || !dual85Passed || patternBlocked || cioBlocked || !pilotEnabled) {
+          pendingEntryOrder = null;
+        } else if (poValidLive && poAskProb <= po.limit_prob) {
+          pendingEntryOrder = null;
+          commitVirtualBetFill({
+            dir: po.direction,
+            stake: po.stake_usd,
+            fillProb: po.limit_prob,
+            bidProb: poBidProb,
+            entryMode: 'MAKER',
+            entryFeeUsd: 0.0,
+            tokenId: po.token_id
+          });
+        }
+      }
+
+      // Operación automática unificada: requiere Agente RUNNING, Permiso CIO (BUY), sin Circuit Breaker,
+      // Punto 1 > 85%, Punto 2 > 85%, sin patrón trampa/chop, y límite por vela
+      if (autoTradesWindowBucket !== currentWindowStartBucket) {
+        autoTradesWindowBucket = currentWindowStartBucket;
+        autoTradesInWindowCount = 0;
+        lastLossDirInWindow = '';
+      }
+      const reqCooldownMs = lastAutoCloseWon ? WIN_COOLDOWN_MS : LOSS_COOLDOWN_MS;
+      const cooldownOk = lastAutoCloseMs === 0 || (getAtomicNowMs() - lastAutoCloseMs) >= reqCooldownMs;
+      const underWindowTradeCap = autoTradesInWindowCount < MAX_AUTO_TRADES_PER_WINDOW;
+      const blockedSameDirAfterLoss = (lastLossWindowBucket === currentWindowStartBucket) && (lastLossDirInWindow === layaTrend);
+      const canEnterWindow = underWindowTradeCap && !blockedSameDirAfterLoss && cooldownOk;
+      if (pilotEnabled && !cioBlocked && !isLastMinuteLocked && hasLiveClobQuote && !spreadTooWide && minBidLiquidityOk && dual85Passed && !patternBlocked && !activeVirtualBet && !pendingEntryOrder && currentWindowStartBucket !== 0 && canEnterWindow && !oddsOutOfBounds && !lastSyncBookToxic && !inGammaPinZone && virtualBankroll >= 1.0) {
         autoOperatedWindowBucket = currentWindowStartBucket;
         openVirtualBet('kelly');
       }
 
-      // Actualizar PnL flotante Mark-to-Market REALISTA (basado en el cambio de BTC desde la entrada + spread Bid-Ask)
+      // Actualizar PnL flotante Mark-to-Market 100% REAL (únicamente sobre Best Bid real del CLOB sin inferencias sintéticas)
       if (activeVirtualBet) {
         const b = activeVirtualBet;
-        // Movimiento de BTC en USD a favor o en contra desde que se abrió la apuesta
-        const btcMoveFromEntry = b.direction === 'UP'
-          ? (liveSpotPrice - b.entry_btc)
-          : (b.entry_btc - liveSpotPrice);
-
-        // Precio Bid real del CLOB API/WS si está fresco, o delta BTC cuando no hay libro activo
+        const entryProb = +(b.entry_ask_cents / 100.0).toFixed(3);
         const liveBidForDir = b.direction === 'UP' ? realUpBestBidCents : realDownBestBidCents;
-        const useRealClobBid = hasLiveClobQuote && liveBidForDir > 1.0 && liveBidForDir < 99.0;
-        const centsDelta = (btcMoveFromEntry / Math.max(15.0, tickStd * 4.5)) * 28.0;
-        const currentBidCents = useRealClobBid
-          ? npClip(liveBidForDir, 2.0, 98.0)
-          : npClip(b.entry_ask_cents - 1.5 + centsDelta, 2.0, 98.0);
-        const markVal = +(b.shares * (currentBidCents / 100.0)).toFixed(2);
+        const liveAskForDir = b.direction === 'UP' ? realUpBestAskCents : realDownBestAskCents;
+        const targetTokenForBet = b.direction === 'UP' ? activeUpTokenId : activeDownTokenId;
+        const sameContractLive = hasLiveClobQuote
+          && (!b.window_bucket || b.window_bucket === currentWindowStartBucket)
+          && (!b.entry_token_id || !targetTokenForBet || b.entry_token_id === targetTokenForBet)
+          && liveBidForDir > 0.1
+          && liveBidForDir < 99.9
+          && (liveAskForDir <= 0.1 || liveBidForDir < liveAskForDir);
+
+        // Sin inferencia: si falta lectura viva del mismo contrato, conserva el último Best Bid real conocido
+        const currentBidCents = sameContractLive
+          ? +npClip(liveBidForDir, 0.1, 99.9).toFixed(1)
+          : +npClip(b.current_bid_cents || b.entry_ask_cents, 0.1, 99.9).toFixed(1);
+        const currentBidProb = +(currentBidCents / 100.0).toFixed(3);
+        const estTakerExitFee = calcPolyTakerFeeUsd(b.shares, currentBidProb);
+        const rawGrossVal = b.shares * currentBidProb;
+        const markVal = +(Math.max(0.0, Math.min(b.shares * 0.999, rawGrossVal - estTakerExitFee))).toFixed(2);
         const fpnl = +(markVal - b.stake_usd).toFixed(2);
         const froi = +((fpnl / b.stake_usd) * 100).toFixed(2);
 
@@ -2915,7 +3569,8 @@
           ? (liveSpotPrice >= priceToBeat)
           : (liveSpotPrice < priceToBeat);
 
-        b.current_bid_cents = +currentBidCents.toFixed(1);
+        b.current_bid_cents = currentBidCents;
+        b.est_exit_fee_usd = estTakerExitFee;
         b.mark_value_usd = markVal;
         b.floating_pnl = fpnl;
         b.floating_roi = froi;
@@ -2923,22 +3578,33 @@
         b.peak_pnl = Math.max(b.peak_pnl || 0, fpnl);
         b.peak_roi = Math.max(b.peak_roi || 0, froi);
 
-        // Cierre Autónomo Intra-Ventana: Retención Simétrica por Ticks, Take-Profit Declarado y Stop-Loss Determinista
+        // Cierre Autónomo Intra-Ventana por % configurado (Stop-Loss / Take-Profit / Trailing / CIO Qwen) sobre Best Bid real
         if (isMarketTick) {
           b.ticks_held = (b.ticks_held || 0) + 1;
         }
         const holdSec = Math.max(0, (getAtomicNowMs() - (b.opened_ms || getAtomicNowMs())) / 1000.0);
-        const effStopLossPct = npClip(Number(userStopLossPct) || 12.0, 2.0, 35.0);
-        const effTakeProfitPct = npClip(Number(userTakeProfitPct) || 12.0, 1.0, 100.0);
+        const effStopLossPct = npClip(Number(userStopLossPct) || 12.0, 8.0, 35.0);
+        const effTakeProfitPct = npClip(Number(userTakeProfitPct) || 12.0, 4.0, 100.0);
         const ticksHeld = Number(b.ticks_held || 0);
         const symmetricHoldTicks = Math.max(
           LOSS_REVERSAL_MIN_TICKS,
           Number(lastLossCloseTicks) || LOSS_REVERSAL_MIN_TICKS
         );
-        if (holdSec >= 1.0) {
+        const catastrophicSlPct = Math.max(20.0, effStopLossPct * 1.6);
+        const slGracePassed = (holdSec >= SL_GRACE_SEC) && (ticksHeld >= SL_GRACE_MIN_TICKS);
+        const graceNote = !slGracePassed
+          ? ` (Gracia SL ${Math.ceil(Math.max(0, SL_GRACE_SEC - holdSec))}s)`
+          : '';
+
+        let evalStateLabel = 'MANTENER';
+        let evalReasonText = `Posición ${b.direction} (${b.entry_mode || 'CLOB'}) | TP: +${effTakeProfitPct.toFixed(1)}% / SL: -${effStopLossPct.toFixed(1)}% | Ticks: ${ticksHeld}/${symmetricHoldTicks}${graceNote}.`;
+
+        if (holdSec >= 1.0 && sameContractLive) {
           let autoEarlyCloseReason = '';
-          if (froi <= -effStopLossPct) {
-            autoEarlyCloseReason = `STOP-LOSS (-${effStopLossPct.toFixed(1)}%)`;
+          if ((slGracePassed && froi <= -effStopLossPct) || froi <= -catastrophicSlPct) {
+            autoEarlyCloseReason = (froi <= -catastrophicSlPct && !slGracePassed)
+              ? `STOP-LOSS EMERGENCIA (-${catastrophicSlPct.toFixed(0)}%)`
+              : `STOP-LOSS (-${effStopLossPct.toFixed(1)}%)`;
           } else if (froi >= effTakeProfitPct) {
             autoEarlyCloseReason = `TAKE-PROFIT (+${effTakeProfitPct.toFixed(1)}%)`;
           } else if (ticksHeld >= LOSS_REVERSAL_MIN_TICKS && holdSec >= 10.0 && layaTrend !== b.direction && froi <= -Math.min(6.5, effStopLossPct * 0.6)) {
@@ -2973,9 +3639,64 @@
           }
 
           if (autoEarlyCloseReason) {
+            evalStateLabel = `CERRAR (${autoEarlyCloseReason})`;
+            evalReasonText = `Cerrado sobre Best Bid real ($${currentBidProb.toFixed(3)}) con fee taker $${b.est_exit_fee_usd.toFixed(3)}.`;
             settleVirtualBet(true, autoEarlyCloseReason);
           }
         }
+
+        lastExecReport = {
+          state: evalStateLabel,
+          entry: `$${entryProb.toFixed(3)} (${b.entry_mode || 'CLOB'})`,
+          bid: `$${currentBidProb.toFixed(3)}`,
+          ask: liveAskForDir > 0.1 ? `$${(liveAskForDir / 100.0).toFixed(3)}` : '--',
+          spread: (liveAskForDir > 0.1 && liveBidForDir > 0.1) ? `$${((liveAskForDir - liveBidForDir) / 100.0).toFixed(3)}` : '--',
+          remSec: remainingWindowSec,
+          pnlText: `${fpnl >= 0 ? '+' : ''}$${fpnl.toFixed(2)} (${froi >= 0 ? '+' : ''}${froi.toFixed(2)}%)`,
+          reason: evalReasonText
+        };
+      } else if (pendingEntryOrder) {
+        const po = pendingEntryOrder;
+        const poBid = po.direction === 'UP' ? realUpBestBidCents : realDownBestBidCents;
+        const poAsk = po.direction === 'UP' ? realUpBestAskCents : realDownBestAskCents;
+        lastExecReport = {
+          state: 'ENTRAR (MAKER PENDIENTE)',
+          entry: `Límite $${po.limit_prob.toFixed(3)} (${po.direction})`,
+          bid: poBid > 0.1 ? `$${(poBid / 100.0).toFixed(3)}` : '--',
+          ask: poAsk > 0.1 ? `$${(poAsk / 100.0).toFixed(3)}` : '--',
+          spread: (poAsk > 0.1 && poBid > 0.1) ? `$${((poAsk - poBid) / 100.0).toFixed(3)}` : '--',
+          remSec: remainingWindowSec,
+          pnlText: '$0.00 (0.00%)',
+          reason: `Orden límite Maker en libro esperando que el Best Ask real cruce <= $${po.limit_prob.toFixed(3)} ($0.00 fee).`
+        };
+      } else {
+        const bidStr = liveBidForTrend > 0.1 ? `$${(liveBidForTrend / 100.0).toFixed(3)}` : '--';
+        const askStr = liveAskForTrend > 0.1 ? `$${(liveAskForTrend / 100.0).toFixed(3)}` : '--';
+        const spStr = hasTrendPair ? `$${trendSpreadProb.toFixed(3)}` : '--';
+        let noOpReason = 'Esperando señal Dual >85% en ventana habilitada.';
+        let stateLbl = 'NO OPERAR';
+        if (isLastMinuteLocked) noOpReason = `Ventana bloqueada (${remainingWindowSec}s < 60s).`;
+        else if (!hasTrendPair) noOpReason = 'Sin libro CLOB real Bid/Ask en vivo para esta ventana.';
+        else if (spreadTooWide) noOpReason = `Spread $${trendSpreadProb.toFixed(3)} > $0.020 máximo permitido.`;
+        else if (!minBidLiquidityOk) noOpReason = `Liquidez L1 Best Bid (${trendBidSize.toFixed(0)} sh) insuficiente para cubrir salida >= 1.5x.`;
+        else if (oddsOutOfBounds) noOpReason = `Cuota ${effAskCents}¢ fuera de rango óptimo (15¢–75¢).`;
+        else if (dual85Passed) {
+          const isTakerMode = trendSpreadProb <= 0.010 && point1ModelConfPct >= 90.0 && point2RiskConfPct >= 90.0;
+          stateLbl = isTakerMode ? 'ENTRAR (TAKER)' : 'ENTRAR (MAKER)';
+          noOpReason = isTakerMode
+            ? `Spread $${trendSpreadProb.toFixed(3)} <= $0.010 con alta convicción: listo para Taker al Best Ask.`
+            : `Prioridad Maker: orden límite dentro del spread para evitar slippage inicial.`;
+        }
+        lastExecReport = {
+          state: stateLbl,
+          entry: `${layaTrend} | L1 ${trendBidSize.toFixed(0)} sh`,
+          bid: bidStr,
+          ask: askStr,
+          spread: spStr,
+          remSec: remainingWindowSec,
+          pnlText: '$0.00 (0.00%)',
+          reason: noOpReason
+        };
       }
     }
 
@@ -3031,10 +3752,10 @@
       const barP1Val = document.getElementById('barP1Value');
       const barP1Fill = document.getElementById('barP1Fill');
       if (barP1Val && barP1Fill) {
-        barP1Val.textContent = `${point1ModelConfPct.toFixed(1)}% ${point1ModelConfPct > 85 ? '✔ >85%' : ''}`;
-        barP1Val.style.color = point1ModelConfPct > 85 ? '#34d399' : '#c084fc';
+        barP1Val.textContent = `${point1ModelConfPct.toFixed(1)}% ${point1ModelConfPct >= LIVE_EXEC_THRESHOLD_PCT ? '✔ >=' + LIVE_EXEC_THRESHOLD_PCT + '%' : ''}`;
+        barP1Val.style.color = point1ModelConfPct >= LIVE_EXEC_THRESHOLD_PCT ? '#34d399' : '#c084fc';
         barP1Fill.style.width = `${npClip(point1ModelConfPct, 0, 100)}%`;
-        barP1Fill.style.background = point1ModelConfPct > 85
+        barP1Fill.style.background = point1ModelConfPct >= LIVE_EXEC_THRESHOLD_PCT
           ? 'linear-gradient(90deg, #059669, #10b981)'
           : 'linear-gradient(90deg, #7c3aed, #a855f7)';
       }
@@ -3042,24 +3763,35 @@
       const barP2Val = document.getElementById('barP2Value');
       const barP2Fill = document.getElementById('barP2Fill');
       if (barP2Val && barP2Fill) {
-        barP2Val.textContent = `${point2RiskConfPct.toFixed(1)}% ${point2RiskConfPct > 85 ? '✔ >85%' : ''}`;
-        barP2Val.style.color = point2RiskConfPct > 85 ? '#34d399' : '#38bdf8';
+        barP2Val.textContent = `${point2RiskConfPct.toFixed(1)}% ${point2RiskConfPct >= LIVE_EXEC_THRESHOLD_PCT ? '✔ >=' + LIVE_EXEC_THRESHOLD_PCT + '%' : ''}`;
+        barP2Val.style.color = point2RiskConfPct >= LIVE_EXEC_THRESHOLD_PCT ? '#34d399' : '#38bdf8';
         barP2Fill.style.width = `${npClip(point2RiskConfPct, 0, 100)}%`;
-        barP2Fill.style.background = point2RiskConfPct > 85
+        barP2Fill.style.background = point2RiskConfPct >= LIVE_EXEC_THRESHOLD_PCT
           ? 'linear-gradient(90deg, #059669, #10b981)'
           : 'linear-gradient(90deg, #0284c7, #38bdf8)';
+      }
+
+      const barMlpVal = document.getElementById('barMlpValue');
+      const barMlpFill = document.getElementById('barMlpFill');
+      if (barMlpVal && barMlpFill) {
+        barMlpVal.textContent = `${mlpConfPct.toFixed(1)}% ${mlpConfPct >= 85.0 ? '✔ >=85%' : '(<85%)'}`;
+        barMlpVal.style.color = mlpConfPct >= 85.0 ? '#34d399' : '#f472b6';
+        barMlpFill.style.width = `${npClip(mlpConfPct, 0, 100)}%`;
+        barMlpFill.style.background = mlpConfPct >= 85.0
+          ? 'linear-gradient(90deg, #059669, #10b981)'
+          : 'linear-gradient(90deg, #db2777, #f472b6)';
       }
 
       const barRlVal = document.getElementById('barRlValue');
       const barRlFill = document.getElementById('barRlFill');
       const barExecSideTag = document.getElementById('barExecSideTag');
-      const operativeExecConfPct = +Math.min(point1ModelConfPct, point2RiskConfPct).toFixed(1);
+      const operativeExecConfPct = +Math.min(point1ModelConfPct, point2RiskConfPct, mlpConfPct).toFixed(1);
       if (barExecSideTag) {
         barExecSideTag.textContent = layaTrend === 'UP' ? '▲ COMPRA UP' : '▼ COMPRA DOWN';
         barExecSideTag.style.color = layaTrend === 'UP' ? '#34d399' : '#f87171';
       }
       if (barRlVal && barRlFill) {
-        barRlVal.textContent = `${operativeExecConfPct.toFixed(1)}% ${dual85Passed ? '✔ OPERAR >85%' : '(RL: ' + lastSyncCalibPct.toFixed(1) + '%)'}`;
+        barRlVal.textContent = `${operativeExecConfPct.toFixed(1)}% ${dual85Passed ? '✔ OPERAR >85%' : '(MLP: ' + mlpConfPct.toFixed(1) + '%)'}`;
         barRlVal.style.color = dual85Passed ? '#34d399' : '#fbbf24';
         barRlFill.style.width = `${npClip(operativeExecConfPct, 0, 100)}%`;
         barRlFill.style.background = dual85Passed
@@ -3072,11 +3804,11 @@
         if (isLastMinuteLocked) {
           barDualTxt.textContent = '🔒 BLOQUEADO (<60s ÚLTIMO MINUTO)';
           barDualTxt.style.color = '#fca5a5';
-        } else if (dual85Passed) {
-          barDualTxt.textContent = `🟢 EJECUTANDO OPERACIÓN ${layaTrend} (>85% DUAL)`;
+        } else if (dual85Passed && !latestCioBlocked && unifiedAgentStatus === 'RUNNING') {
+          barDualTxt.textContent = `🟢 EJECUTANDO OPERACIÓN ${layaTrend} (>85% TRIPLE)`;
           barDualTxt.style.color = '#34d399';
         } else {
-          barDualTxt.textContent = `⏳ EN ESPERA (P1: ${point1ModelConfPct.toFixed(1)}% | P2: ${point2RiskConfPct.toFixed(1)}%)`;
+          barDualTxt.textContent = `⏳ EN ESPERA (P1: ${point1ModelConfPct.toFixed(1)}% | P2: ${point2RiskConfPct.toFixed(1)}% | MLP: ${mlpConfPct.toFixed(1)}%)`;
           barDualTxt.style.color = '#fbbf24';
         }
       }
@@ -3118,6 +3850,19 @@
         oQwNoteEl.textContent = (od.qwen_brain && od.qwen_brain.justification)
           ? `[${od.qwen_brain.action || 'HOLD'}] ${od.qwen_brain.justification}`
           : (dual85Passed ? `Consenso CIO: OPERAR ${layaTrend}` : 'Comité en espera de umbral dual >85%');
+      }
+      const oL3ConfEl = document.getElementById('officeLaya3Conf');
+      const oL3NoteEl = document.getElementById('officeLaya3Note');
+      if (oL3ConfEl) {
+        const ofiPct = currentClobOfiNorm * 100.0;
+        oL3ConfEl.textContent = `OFI ${ofiPct >= 0 ? '+' : ''}${ofiPct.toFixed(1)}%`;
+        oL3ConfEl.style.color = ofiPct >= 10 ? '#34d399' : (ofiPct <= -10 ? '#f87171' : '#fbbf24');
+      }
+      if (oL3NoteEl) {
+        const mbW = metaBanditState.weights || DEFAULT_META_BANDIT_WEIGHTS;
+        const pendCnt = (metaBanditState.pending || []).length;
+        const mbDir = latestBanditSignals.score >= 0.05 ? 'UP' : (latestBanditSignals.score <= -0.05 ? 'DOWN' : 'NEUTRAL');
+        oL3NoteEl.textContent = `${mbDir} | W: L1 ${(mbW.laya1 * 100).toFixed(0)}% / L2 ${(mbW.laya2 * 100).toFixed(0)}% / OFI ${(mbW.ofi1s * 100).toFixed(0)}% (${pendCnt}/${META_BANDIT_UPDATE_EVERY})`;
       }
 
       // Actualizar Barra Tug-of-War Compradores vs Vendedores
@@ -3176,12 +3921,64 @@
       if (downCentsEl) downCentsEl.textContent = `${currentDownCents}¢`;
       updateOneTapReturns();
 
-      // Actualizar estado Dual >85% y bloqueo último minuto (<60s)
+      // Actualizar estado Dual >85%, Circuit Breaker y bloqueo último minuto (<60s)
+      const cbBadge = document.getElementById('circuitBreakerBadge');
+      const nowAtomicFast = getAtomicNowMs();
+      const cbPauseSec = Math.max(0, Math.ceil((circuitBreakerUntilMs - nowAtomicFast) / 1000));
+      const peakRefFast = Math.max(1.0, sessionPeakBankroll, virtualBankroll);
+      const ddPctFast = Math.max(0.0, ((peakRefFast - virtualBankroll) / peakRefFast) * 100.0);
+      if (cbBadge) {
+        if (circuitBreakerTripped) {
+          cbBadge.textContent = `🛑 BREAKER -${ddPctFast.toFixed(1)}% (Pausado)`;
+          cbBadge.className = 'conf-pill';
+          cbBadge.style.borderColor = 'rgba(239,68,68,0.6)';
+          cbBadge.style.color = '#fca5a5';
+          cbBadge.style.background = 'rgba(239,68,68,0.16)';
+        } else if (cbPauseSec > 0) {
+          const pm = String(Math.floor(cbPauseSec / 60)).padStart(2, '0');
+          const ps = String(cbPauseSec % 60).padStart(2, '0');
+          cbBadge.textContent = `⏳ Enfriamiento ${pm}:${ps} (Racha ${consecutiveLossStreak}/${MAX_CONSECUTIVE_LOSSES})`;
+          cbBadge.className = 'conf-pill';
+          cbBadge.style.borderColor = 'rgba(245,158,11,0.55)';
+          cbBadge.style.color = '#fbbf24';
+          cbBadge.style.background = 'rgba(245,158,11,0.14)';
+        } else {
+          cbBadge.textContent = `🛡️ Racha ${consecutiveLossStreak}/${MAX_CONSECUTIVE_LOSSES} • DD ${ddPctFast.toFixed(1)}%`;
+          cbBadge.className = 'conf-pill pass';
+          cbBadge.style.borderColor = '';
+          cbBadge.style.color = '';
+          cbBadge.style.background = '';
+        }
+      }
+
       const d85El = document.getElementById('dual85Pill');
       const lockBadge = document.getElementById('windowLockBadge');
       if (d85El) {
+        const trendCentsNow = layaTrend === 'UP' ? (realUpBestAskCents || currentUpCents) : (realDownBestAskCents || currentDownCents);
+        const trendAskInt = Math.round(trendCentsNow);
         if (isLastMinuteLocked) {
           d85El.textContent = `Dual >85%: Bloqueado (<60s)`;
+          d85El.className = 'conf-pill';
+        } else if (circuitBreakerTripped || cbPauseSec > 0) {
+          d85El.textContent = circuitBreakerTripped ? `Circuit Breaker (-${ddPctFast.toFixed(1)}%)` : `Enfriamiento Racha (${cbPauseSec}s)`;
+          d85El.className = 'conf-pill';
+        } else if (unifiedAgentStatus !== 'RUNNING') {
+          d85El.textContent = `Agente ${unifiedAgentStatus === 'STOPPED' ? 'Detenido' : 'Pausado'}`;
+          d85El.className = 'conf-pill';
+        } else if (mlpConfPct < 85.0) {
+          d85El.textContent = `Veto MLP (${mlpConfPct.toFixed(1)}% < 85%)`;
+          d85El.className = 'conf-pill';
+        } else if (latestCioBlocked) {
+          d85El.textContent = `Veto CIO (${cioPermit.action || 'HOLD'})`;
+          d85El.className = 'conf-pill';
+        } else if (latestPatternBlocked) {
+          d85El.textContent = `Dual >85%: Veto Patrón (CHOP/TRAMPA)`;
+          d85El.className = 'conf-pill';
+        } else if (autoTradesWindowBucket === currentWindowStartBucket && autoTradesInWindowCount >= MAX_AUTO_TRADES_PER_WINDOW) {
+          d85El.textContent = `Límite ${MAX_AUTO_TRADES_PER_WINDOW} trades/vela`;
+          d85El.className = 'conf-pill';
+        } else if (trendAskInt > MAX_AUTO_ENTRY_ASK_CENTS || trendAskInt < MIN_AUTO_ENTRY_ASK_CENTS) {
+          d85El.textContent = `Dual >85%: Veto Cuota (${trendAskInt}¢)`;
           d85El.className = 'conf-pill';
         } else if (dual85Passed) {
           d85El.textContent = `Dual >85%: Activo ✔`;
@@ -3270,6 +4067,26 @@
         }
       }
 
+      // Actualizar tarjeta de Motor de Ejecución Real CLOB & Micropérdidas
+      const execPill = document.getElementById('execStatePill');
+      if (execPill) {
+        execPill.textContent = lastExecReport.state;
+        execPill.className = 'conf-pill' + (lastExecReport.state.startsWith('ENTRAR') || lastExecReport.state.startsWith('MANTENER') ? ' pass' : '');
+      }
+      const execEntryEl = document.getElementById('execEntryPriceVal');
+      if (execEntryEl) execEntryEl.textContent = lastExecReport.entry;
+      const execBidAskEl = document.getElementById('execBidAskVal');
+      if (execBidAskEl) execBidAskEl.textContent = `${lastExecReport.bid} / ${lastExecReport.ask}`;
+      const execSpreadEl = document.getElementById('execSpreadLiqVal');
+      if (execSpreadEl) execSpreadEl.textContent = `${lastExecReport.spread} • ${lastExecReport.remSec}s`;
+      const execPnlEl = document.getElementById('execEstPnlVal');
+      if (execPnlEl) {
+        execPnlEl.textContent = lastExecReport.pnlText;
+        execPnlEl.style.color = lastExecReport.pnlText.startsWith('+') ? '#34d399' : (lastExecReport.pnlText.startsWith('-') ? '#f87171' : '#94a3b8');
+      }
+      const execJustEl = document.getElementById('execJustificationText');
+      if (execJustEl) execJustEl.textContent = lastExecReport.reason;
+
       renderL2AndEdgeSection();
     }
 
@@ -3329,7 +4146,7 @@
       const depthUsdVal = latestOrderbookL2 && latestOrderbookL2.depth_usd ? Number(latestOrderbookL2.depth_usd) : 1850.0;
       if (l2DepthEl) l2DepthEl.textContent = `Liquidez Top-5: $${depthUsdVal.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
       const l2ImbEl = document.getElementById('l2ImbalanceVal');
-      if (l2ImbEl) l2ImbEl.textContent = `Imbalance CLOB: ${(lastSyncClobImbalance * 100).toFixed(1)}%`;
+      if (l2ImbEl) l2ImbEl.textContent = `Imb: ${(lastSyncClobImbalance * 100).toFixed(1)}% • OFI 15s: ${currentClobOfiNorm >= 0 ? '+' : ''}${(currentClobOfiNorm * 100).toFixed(1)}%`;
       const l2LiqEl = document.getElementById('l2LiqScoreVal');
       if (l2LiqEl) l2LiqEl.textContent = `Score Liquidez: ${lastSyncLiquidityScore.toFixed(0)}/100`;
 
@@ -3407,13 +4224,19 @@
 
       const currentBucketNow = Math.floor((atomicNowMs + windowOffsetSec * 1000) / 300000);
       if (currentWindowStartBucket !== 0 && currentBucketNow !== currentWindowStartBucket) {
-        currentWindowStartBucket = currentBucketNow;
-        autoOperatedWindowBucket = 0;
-        lastAutoCloseMs = 0;
-        isLastMinuteLocked = false;
         if (activeVirtualBet) {
           settleVirtualBet(false);
         }
+        resetLiveClobQuotes();
+        currentWindowStartBucket = currentBucketNow;
+        autoOperatedWindowBucket = 0;
+        lastAutoCloseMs = 0;
+        lastAutoCloseWon = true;
+        autoTradesInWindowCount = 0;
+        autoTradesWindowBucket = currentBucketNow;
+        lastLossDirInWindow = '';
+        lastLossWindowBucket = 0;
+        isLastMinuteLocked = false;
         officialPolyPriceToBeat = null;
         if (!manualPriceToBeat) {
           priceToBeat = liveSpotPrice || priceToBeat;
@@ -3454,13 +4277,123 @@
       const slugText = activePolySlug || `btc-updown-5m-${Math.floor((baseEndMs - 300000) / 1000)}`;
       document.getElementById('windowSubtitle').textContent =
         `Contrato: ${slugText} (${sStr} – ${eStr} ET) | Reloj Atómico UTC Sincronizado (PC: -${pcClockDriftSec}s corregidos)`;
-      requestAnimationFrame(updateCountdownClock);
     }
-    requestAnimationFrame(updateCountdownClock);
+    function _rafCountdownLoop() {
+      updateCountdownClock();
+      requestAnimationFrame(_rafCountdownLoop);
+    }
+    requestAnimationFrame(_rafCountdownLoop);
     setInterval(syncPolymarket5mContract, 2000);
     setInterval(syncAtomicClockClient, 15000);
 
+    // Heartbeat en Web Worker para que reloj, sync CLOB y ejecución automática sigan vivos en segundo plano
+    (function startBackgroundWorkerHeartbeat() {
+      let bgTickCounter = 0;
+      const runBgTick = () => {
+        bgTickCounter += 1;
+        if (document.hidden) {
+          updateCountdownClock();
+          if (bgTickCounter % 2 === 0) {
+            syncPolymarket5mContract();
+          }
+          if (liveSpotPrice > 0 && (bgTickCounter % 2 === 0)) {
+            recomputeLayaRealtime(false);
+          }
+        }
+      };
+      try {
+        const workerCode = 'setInterval(() => postMessage("tick"), 1000);';
+        const blob = new Blob([workerCode], { type: 'application/javascript' });
+        const workerUrl = URL.createObjectURL(blob);
+        const bgWorker = new Worker(workerUrl);
+        bgWorker.onmessage = runBgTick;
+      } catch (_) {
+        setInterval(runBgTick, 1000);
+      }
+    })();
+
     // 5. Ejecución y Liquidación de Apuestas con Contabilidad Real del Libro de Órdenes (CLOB)
+    function commitVirtualBetFill({ dir, stake, fillProb, bidProb, entryMode, entryFeeUsd, tokenId }) {
+      if (virtualBankroll < 1.0) return false;
+      let effStake = Math.min(stake, virtualBankroll);
+      virtualBankroll = +(virtualBankroll - effStake).toFixed(2);
+      const netCapitalForShares = Math.max(0.10, effStake - (Number(entryFeeUsd) || 0));
+      const newShares = +(netCapitalForShares / fillProb).toFixed(2);
+      const fillCents = +(fillProb * 100.0).toFixed(1);
+      const openBidProb = (bidProb > 0.001 && bidProb < fillProb) ? bidProb : Math.max(0.001, +(fillProb - 0.010).toFixed(3));
+      const openBidCents = +(openBidProb * 100.0).toFixed(1);
+      const exitFeeEst = calcPolyTakerFeeUsd(newShares, openBidProb);
+      const initMarkUsd = +(Math.max(0, Math.min(newShares * 0.999, newShares * openBidProb - exitFeeEst))).toFixed(2);
+      const initPnlUsd = +(initMarkUsd - effStake).toFixed(2);
+      const initRoiPct = +((initPnlUsd / effStake) * 100).toFixed(2);
+
+      if (activeVirtualBet && activeVirtualBet.direction === dir) {
+        const totalStake = +(activeVirtualBet.stake_usd + effStake).toFixed(2);
+        const totalShares = +(activeVirtualBet.shares + newShares).toFixed(2);
+        activeVirtualBet.stake_usd = totalStake;
+        activeVirtualBet.shares = totalShares;
+        activeVirtualBet.entry_ask_cents = +((totalStake / totalShares) * 100).toFixed(1);
+        activeVirtualBet.entry_fee_usd = +((activeVirtualBet.entry_fee_usd || 0) + (Number(entryFeeUsd) || 0)).toFixed(4);
+        if (!activeVirtualBet.opened_ms) activeVirtualBet.opened_ms = getAtomicNowMs();
+      } else {
+        if (activeVirtualBet) {
+          settleVirtualBet(true);
+        }
+        activeVirtualBet = {
+          id: `BET-${String(betSeq++).padStart(3, '0')}`,
+          opened_at: new Date(getAtomicNowMs()).toLocaleTimeString(),
+          opened_ms: getAtomicNowMs(),
+          direction: dir,
+          entry_mode: entryMode,
+          entry_fee_usd: +(Number(entryFeeUsd) || 0).toFixed(4),
+          est_exit_fee_usd: exitFeeEst,
+          entry_ask_cents: fillCents,
+          current_bid_cents: openBidCents,
+          entry_btc: liveSpotPrice,
+          stake_usd: effStake,
+          shares: newShares,
+          entry_source: realClobSource || 'clob_api_live',
+          entry_token_id: tokenId || (dir === 'UP' ? activeUpTokenId : activeDownTokenId),
+          window_bucket: currentWindowStartBucket,
+          entry_conf_pct: +(layaConfidence * 100).toFixed(1),
+          entry_bandit: {
+            s1: +latestBanditSignals.s1.toFixed(3),
+            s2: +latestBanditSignals.s2.toFixed(3),
+            s3: +latestBanditSignals.s3.toFixed(3)
+          },
+          mark_value_usd: initMarkUsd,
+          floating_pnl: initPnlUsd,
+          floating_roi: initRoiPct,
+          peak_pnl: 0.0,
+          peak_roi: 0.0,
+          ticks_held: 0,
+          winning_now: dir === 'UP' ? (liveSpotPrice >= priceToBeat) : (liveSpotPrice < priceToBeat)
+        };
+      }
+
+      const notice = document.getElementById('betHelperNotice');
+      if (notice) {
+        notice.innerHTML = `✅ <strong>Orden ${entryMode} Ejecutada (${activeVirtualBet.id}):</strong> Se descontaron <strong>$${effStake.toFixed(2)}</strong>. Compraste <strong>${newShares.toFixed(2)} sh ${dir}</strong> a $${fillProb.toFixed(3)} (Fee: $${(Number(entryFeeUsd) || 0).toFixed(3)}).`;
+      }
+      if (autoTradesWindowBucket !== currentWindowStartBucket) {
+        autoTradesWindowBucket = currentWindowStartBucket;
+        autoTradesInWindowCount = 0;
+      }
+      autoTradesInWindowCount += 1;
+      if (window.playTradeSound) window.playTradeSound('OPEN');
+      if (window.emitConstellationPacket) {
+        window.emitConstellationPacket(6, 7, `${entryMode} ${dir} $${effStake.toFixed(2)}`, '#10b981', 0.022);
+      }
+      spawnFloatingBubble(Math.round(effStake), dir === 'UP');
+      saveSimStateToStorage();
+      updateStakePreviewUI();
+      fetch('/api/bet_now').catch(() => {});
+      recomputeLayaRealtime();
+      updateFastDOM('BET-OPEN');
+      renderTradesAndEquity();
+      return true;
+    }
+
     function openVirtualBet(stakeMode) {
       if (!liveSpotPrice || liveSpotPrice <= 0) return;
 
@@ -3472,24 +4405,65 @@
         return;
       }
 
-      // Si ya hay una apuesta abierta y el usuario presiona el botón principal "INICIAR APUESTA AHORA",
-      // NO liquidar como ganancia falsa: avisar que la apuesta ya está en curso esperando el cierre 5m.
+      if (stakeMode === 'kelly' && (
+        unifiedAgentStatus !== 'RUNNING'
+        || latestCioBlocked
+        || circuitBreakerTripped
+        || (circuitBreakerUntilMs > getAtomicNowMs())
+        || !dual85Passed
+        || latestPatternBlocked
+        || (point1ModelConfPct < LIVE_EXEC_THRESHOLD_PCT)
+        || (point2RiskConfPct < LIVE_EXEC_THRESHOLD_PCT)
+        || (mlpConfPct < 85.0)
+      )) {
+        return;
+      }
+
       if (activeVirtualBet && stakeMode === 'kelly_main_btn') {
         const notice = document.getElementById('betHelperNotice');
         if (notice) {
-          notice.innerHTML = `<span style="color:#f59e0b;font-weight:700;">⚠️ Ya tienes la apuesta ${activeVirtualBet.id} ($${activeVirtualBet.stake_usd.toFixed(2)} a ${activeVirtualBet.direction}) en juego. Espera al cierre del reloj (00:00) o usa "⚡ Vender Posición (Cashout CLOB)" para cerrar al precio Bid actual.</span>`;
+          notice.innerHTML = `<span style="color:#f59e0b;font-weight:700;">⚠️ Ya tienes la apuesta ${activeVirtualBet.id} ($${activeVirtualBet.stake_usd.toFixed(2)} a ${activeVirtualBet.direction}) en juego. Espera al cierre del reloj (00:00) o usa "⚡ Vender Posición (Cashout CLOB)" para cerrar al Best Bid real.</span>`;
         }
         return;
       }
 
       const dir = stakeMode === 'kelly' || stakeMode === 'kelly_main_btn' ? layaTrend : selectedDirection;
       selectDirection(dir);
-      const midCents = dir === 'UP' ? currentUpCents : currentDownCents;
       const liveAskForDir = dir === 'UP' ? realUpBestAskCents : realDownBestAskCents;
-      const hasFreshAsk = (Date.now() - realClobQuoteTs) < 8000 && liveAskForDir > 1.0 && liveAskForDir < 99.0;
-      // En el CLOB de Polymarket compras al Best Ask real (o mid + 1¢ de respaldo)
-      const askCents = Math.min(98, Math.max(3, hasFreshAsk ? Math.round(liveAskForDir) : (midCents + 1)));
-      const askProb = askCents / 100.0;
+      const liveBidForDir = dir === 'UP' ? realUpBestBidCents : realDownBestBidCents;
+      const hasSameWindowQuote = (Date.now() - realClobQuoteTs) < 8000
+        && realClobQuoteTs > 0
+        && realClobQuoteBucket === currentWindowStartBucket
+        && (!activeUpTokenId || realClobQuoteTokenId === activeUpTokenId);
+      const hasFreshPair = hasSameWindowQuote
+        && liveAskForDir > 0.1
+        && liveBidForDir > 0.1
+        && liveAskForDir < 99.9
+        && liveBidForDir < liveAskForDir;
+
+      if (!hasFreshPair) {
+        const notice = document.getElementById('betHelperNotice');
+        if (notice) {
+          notice.innerHTML = `<span style="color:#38bdf8;font-weight:700;">⏳ Sin libro CLOB real Bid/Ask en vivo para ${dir}; no se infieren precios sintéticos.</span>`;
+        }
+        return;
+      }
+
+      const askProb = +(liveAskForDir / 100.0).toFixed(3);
+      const bidProb = +(liveBidForDir / 100.0).toFixed(3);
+      const spreadProb = +(askProb - bidProb).toFixed(3);
+      const askCents = +liveAskForDir.toFixed(1);
+
+      if (stakeMode === 'kelly' && (askCents > MAX_AUTO_ENTRY_ASK_CENTS || askCents < MIN_AUTO_ENTRY_ASK_CENTS)) {
+        const notice = document.getElementById('betHelperNotice');
+        if (notice) {
+          notice.innerHTML = `<span style="color:#fbbf24;font-weight:700;">🛡️ Veto de Protección de Banca (${dir} @ ${askCents}¢): cuota fuera del rango óptimo (${MIN_AUTO_ENTRY_ASK_CENTS}¢–${MAX_AUTO_ENTRY_ASK_CENTS}¢).</span>`;
+        }
+        return;
+      }
+      if (stakeMode === 'kelly' && spreadProb > 0.020) {
+        return;
+      }
 
       let stake = 25.0;
       if (stakeMode === 'custom_pct' || ((stakeMode === 'kelly' || stakeMode === 'kelly_main_btn') && useCustomStakePct)) {
@@ -3497,8 +4471,8 @@
         stake = +Math.max(1.0, virtualBankroll * pctFrac).toFixed(2);
       } else if (stakeMode === 'kelly' || stakeMode === 'kelly_main_btn') {
         const b = (1 - askProb) / askProb;
-        const p = layaConfidence;
-        const kellyFrac = Math.min(0.08, Math.max(0.02, ((p * b - (1 - p)) / b) * 0.25));
+        const pNet = Math.max(0.01, layaConfidence - npClip(spreadProb * 0.5, 0.004, 0.04));
+        const kellyFrac = Math.min(0.08, Math.max(0.015, ((pNet * b - (1 - pNet)) / b) * 0.25));
         stake = +(virtualBankroll * kellyFrac).toFixed(2);
       } else {
         stake = parseFloat(stakeMode) || 25.0;
@@ -3510,56 +4484,47 @@
       }
       if (stake > virtualBankroll) stake = +virtualBankroll.toFixed(2);
 
-      // DESCONTAR INMEDIATAMENTE EL MONTO DE LA CAJA DISPONIBLE (Igual que en Polymarket Real)
-      virtualBankroll = +(virtualBankroll - stake).toFixed(2);
-      const newShares = +(stake / askProb).toFixed(2);
+      const estSh = stake / askProb;
+      const { bidSize } = getBestBidLiquidity(dir);
+      if (stakeMode === 'kelly' && bidSize < estSh * 1.5) {
+        return;
+      }
 
-      if (activeVirtualBet && activeVirtualBet.direction === dir) {
-        // Si hace clic en $5, $25, $100 en la misma dirección, acumula posición descontando de caja
-        const totalStake = +(activeVirtualBet.stake_usd + stake).toFixed(2);
-        const totalShares = +(activeVirtualBet.shares + newShares).toFixed(2);
-        activeVirtualBet.stake_usd = totalStake;
-        activeVirtualBet.shares = totalShares;
-        activeVirtualBet.entry_ask_cents = Math.round((totalStake / totalShares) * 100);
-        if (!activeVirtualBet.opened_ms) activeVirtualBet.opened_ms = getAtomicNowMs();
-      } else {
-        // Si tenía una posición contraria abierta y cambia de lado, primero vende la anterior al Bid actual (con spread real)
-        if (activeVirtualBet) {
-          settleVirtualBet(true);
-        }
-        activeVirtualBet = {
-          id: `BET-${String(betSeq++).padStart(3, '0')}`,
-          opened_at: new Date(getAtomicNowMs()).toLocaleTimeString(),
-          opened_ms: getAtomicNowMs(),
+      const tokenForDir = dir === 'UP' ? activeUpTokenId : activeDownTokenId;
+      const highConvictionTaker = (spreadProb <= 0.015) && dual85Passed;
+
+      if (stakeMode === 'kelly' && !highConvictionTaker) {
+        // Prioridad Maker: coloca orden límite dentro del spread o en Best Bid ($0 fee)
+        const makerLimitProb = +Math.max(bidProb, Math.min(askProb - 0.001, askProb - 0.010)).toFixed(3);
+        pendingEntryOrder = {
           direction: dir,
-          entry_ask_cents: askCents,
-          current_bid_cents: Math.max(1, askCents - 1.5),
-          entry_btc: liveSpotPrice,
+          limit_prob: makerLimitProb,
           stake_usd: stake,
-          shares: newShares,
-          mark_value_usd: +(newShares * (Math.max(1, askCents - 1.5) / 100.0)).toFixed(2),
-          floating_pnl: -+(stake * 0.02).toFixed(2),
-          floating_roi: -2.0,
-          peak_pnl: 0.0,
-          peak_roi: 0.0,
-          ticks_held: 0,
-          winning_now: dir === 'UP' ? (liveSpotPrice >= priceToBeat) : (liveSpotPrice < priceToBeat)
+          token_id: tokenForDir,
+          window_bucket: currentWindowStartBucket,
+          created_ms: Date.now()
         };
+        const notice = document.getElementById('betHelperNotice');
+        if (notice) {
+          notice.innerHTML = `📝 <strong>Orden Límite MAKER Colocada (${dir} @ $${makerLimitProb.toFixed(3)}):</strong> Esperando cruce real en el CLOB ($0.00 fee).`;
+        }
+        if (window.emitConstellationPacket) {
+          window.emitConstellationPacket(6, 7, `MAKER $${makerLimitProb.toFixed(3)}`, '#fbbf24', 0.022);
+        }
+        updateFastDOM('MAKER-OPEN');
+        return;
       }
 
-      const notice = document.getElementById('betHelperNotice');
-      if (notice) {
-        notice.innerHTML = `✅ <strong>Orden Ejecutada (${activeVirtualBet.id}):</strong> Se descontaron <strong>$${stake.toFixed(2)}</strong> de tu caja. Compraste <strong>${newShares.toFixed(2)} shares ${dir}</strong> a ${askCents}¢.`;
-      }
-
-      if (window.playTradeSound) window.playTradeSound('OPEN');
-      spawnFloatingBubble(Math.round(stake), dir === 'UP');
-      saveSimStateToStorage();
-      updateStakePreviewUI();
-      fetch('/api/bet_now').catch(() => {});
-      recomputeLayaRealtime();
-      updateFastDOM('BET-OPEN');
-      renderTradesAndEquity();
+      const takerFee = calcPolyTakerFeeUsd(estSh, askProb);
+      commitVirtualBetFill({
+        dir,
+        stake,
+        fillProb: askProb,
+        bidProb,
+        entryMode: 'TAKER',
+        entryFeeUsd: takerFee,
+        tokenId: tokenForDir
+      });
     }
 
     let isSettlingVirtualBet = false;
@@ -3607,6 +4572,8 @@
         if (won) sessionWins += 1;
         else sessionLosses += 1;
 
+        recordMetaBanditOutcome(b, won);
+
         const closedTicks = Number(b.ticks_held || 0);
         if (!won && closedTicks > 0) {
           lastLossCloseTicks = Math.round(npClip(closedTicks, 6, 120));
@@ -3620,7 +4587,11 @@
           time: new Date(getAtomicNowMs()).toLocaleTimeString(),
           direction: b.direction,
           btc_move: `$${b.entry_btc.toLocaleString()} → $${liveSpotPrice.toLocaleString()}`,
-          conf: (layaConfidence * 100).toFixed(1),
+          conf: b.entry_conf_pct != null ? Number(b.entry_conf_pct).toFixed(1) : (layaConfidence * 100).toFixed(1),
+          entry_ask_cents: b.entry_ask_cents,
+          exit_bid_cents: isEarlyCashout ? +(b.current_bid_cents || 0).toFixed(1) : (won ? 100.0 : 0.0),
+          shares: b.shares,
+          entry_source: b.entry_source || 'clob',
           stake: b.stake_usd,
           outcome: outcomeLabel,
           roi: roi,
@@ -3642,8 +4613,46 @@
         }
 
         if (window.playTradeSound) window.playTradeSound(won ? 'CLOSE_WIN' : 'CLOSE_LOSS');
+        if (window.emitConstellationPacket) {
+          const pSign = pnl >= 0 ? '+' : '';
+          window.emitConstellationPacket(6, 7, `${outcomeLabel.split(' ')[0]} ${pSign}$${pnl.toFixed(2)}`, won ? '#10b981' : '#ef4444', 0.020);
+          window.emitConstellationPacket(7, 4, `Bandit ${metaBanditState.pending.length}/${META_BANDIT_UPDATE_EVERY}`, '#fbbf24', 0.018);
+          window.emitConstellationPacket(7, 1, `SQLite WAL`, '#34d399', 0.015);
+        }
         if (isEarlyCashout) {
           lastAutoCloseMs = getAtomicNowMs();
+        }
+        lastAutoCloseWon = !!won;
+        sessionPeakBankroll = Math.max(sessionPeakBankroll, virtualBankroll);
+        const sessionDdPct = ((sessionPeakBankroll - virtualBankroll) / Math.max(1.0, sessionPeakBankroll)) * 100.0;
+        if (won) {
+          consecutiveLossStreak = 0;
+        } else {
+          consecutiveLossStreak += 1;
+          lastLossDirInWindow = b.direction;
+          lastLossWindowBucket = b.window_bucket || currentWindowStartBucket;
+        }
+
+        if (sessionDdPct >= MAX_SESSION_DRAWDOWN_PCT) {
+          circuitBreakerTripped = true;
+          circuitBreakerReason = `Drawdown de sesión -${sessionDdPct.toFixed(2)}% >= -${MAX_SESSION_DRAWDOWN_PCT.toFixed(1)}%`;
+          pendingEntryOrder = null;
+          const autoChk = document.getElementById('autoBetCheck');
+          if (autoChk) autoChk.checked = false;
+          if (notice) {
+            notice.innerHTML = `<span style="color:#fca5a5;font-weight:800;">🛑 CIRCUIT BREAKER ACTIVADO (${circuitBreakerReason}):</span> Entradas automáticas pausadas para proteger tu banca ($${virtualBankroll.toFixed(2)}). Pulsa Iniciar cuando quieras reanudar.`;
+          }
+          if (unifiedAgentStatus === 'RUNNING' && window.triggerAgentControl) {
+            unifiedAgentStatus = 'PAUSED';
+            window.triggerAgentControl('PAUSE', false);
+          }
+        } else if (consecutiveLossStreak >= MAX_CONSECUTIVE_LOSSES) {
+          circuitBreakerUntilMs = getAtomicNowMs() + STREAK_PAUSE_MS;
+          circuitBreakerReason = `${consecutiveLossStreak} pérdidas consecutivas (enfriamiento 5m)`;
+          pendingEntryOrder = null;
+          if (notice) {
+            notice.innerHTML = `<span style="color:#fbbf24;font-weight:800;">⏳ FRENO POR RACHA (${consecutiveLossStreak}/${MAX_CONSECUTIVE_LOSSES} pérdidas):</span> Entradas pausadas durante 5 minutos para evitar sobreoperación.`;
+          }
         }
 
         activeVirtualBet = null;
@@ -3687,8 +4696,25 @@
       betSeq = 1;
       simWasManuallyReset = true;
       autoOperatedWindowBucket = currentWindowStartBucket;
+      pendingEntryOrder = null;
       lastAutoCloseMs = 0;
+      lastAutoCloseWon = true;
+      autoTradesInWindowCount = 0;
+      autoTradesWindowBucket = currentWindowStartBucket;
+      lastLossDirInWindow = '';
+      lastLossWindowBucket = 0;
       lastLossCloseTicks = LOSS_REVERSAL_MIN_TICKS;
+      consecutiveLossStreak = 0;
+      circuitBreakerUntilMs = 0;
+      circuitBreakerTripped = false;
+      circuitBreakerReason = '';
+      sessionPeakBankroll = 1000.0;
+      metaBanditState = {
+        weights: { ...DEFAULT_META_BANDIT_WEIGHTS },
+        pending: [],
+        totalUpdates: 0,
+        lastAcc: { laya1: 0.5, laya2: 0.5, ofi1s: 0.5 }
+      };
       saveSimStateToStorage();
       if (equityChartInstance) {
         equityChartInstance.destroy();
@@ -3734,8 +4760,36 @@
     const btnBetCustomPct = document.getElementById('btnBetCustomPct');
 
     bindRiskPctInput(customStakePctInput, 0.5, 20.0, 5.0, (v) => { userStakePct = v; });
-    bindRiskPctInput(customTakeProfitPctInput, 1.0, 100.0, 12.0, (v) => { userTakeProfitPct = v; });
-    bindRiskPctInput(customStopLossPctInput, 2.0, 35.0, 12.0, (v) => { userStopLossPct = v; });
+    bindRiskPctInput(customTakeProfitPctInput, 4.0, 100.0, 12.0, (v) => { userTakeProfitPct = v; });
+    bindRiskPctInput(customStopLossPctInput, 8.0, 35.0, 12.0, (v) => { userStopLossPct = v; });
+
+    const autoBetCheckEl = document.getElementById('autoBetCheck');
+    if (autoBetCheckEl) {
+      autoBetCheckEl.addEventListener('change', () => {
+        if (autoBetCheckEl.checked) {
+          if (window.triggerAgentControl) {
+            window.triggerAgentControl('START', false);
+          } else {
+            unifiedAgentStatus = 'RUNNING';
+            circuitBreakerTripped = false;
+            circuitBreakerUntilMs = 0;
+            consecutiveLossStreak = 0;
+            circuitBreakerReason = '';
+            updateFastDOM('CONTROL');
+            saveSimStateToStorage();
+          }
+        } else {
+          if (window.triggerAgentControl) {
+            window.triggerAgentControl('PAUSE', false);
+          } else {
+            unifiedAgentStatus = 'PAUSED';
+            pendingEntryOrder = null;
+            updateFastDOM('CONTROL');
+            saveSimStateToStorage();
+          }
+        }
+      });
+    }
 
     if (useCustomStakePctCheck) {
       useCustomStakePctCheck.addEventListener('change', () => {
@@ -4394,12 +5448,15 @@
         const tr = document.createElement('tr');
         const won = Number(t.pnl) >= 0;
         const cls = won ? 'diff-positive' : 'diff-negative';
+        const centsSummary = t.entry_ask_cents
+          ? `${t.entry_ask_cents}¢→${t.exit_bid_cents != null ? t.exit_bid_cents : '--'}¢ <span style="opacity:0.7;font-size:0.78em;">(${t.conf}%)</span>`
+          : `${t.conf}%`;
         tr.innerHTML = `
           <td><strong style="color:var(--rl-gold);">${t.id}</strong></td>
           <td>${t.time}</td>
           <td><span class="${t.direction === 'UP' ? 'trend-up-pill' : 'trend-down-pill'}">${t.direction}</span></td>
           <td>${t.btc_move}</td>
-          <td>${t.conf}%</td>
+          <td>${centsSummary}</td>
           <td>$${Number(t.stake).toFixed(2)}</td>
           <td><span class="bool-pill ${won ? 'bool-true' : 'bool-false'}">${t.outcome}</span></td>
           <td class="${cls}">${Number(t.roi) >= 0 ? '+' : ''}${t.roi}%</td>
@@ -4454,6 +5511,9 @@
           'Hora',
           'Direccion',
           'BTC_Entrada_Salida',
+          'Ask_Entrada_Cents',
+          'Bid_Salida_Cents',
+          'Shares',
           'Confianza_Pct',
           'Inversion_USD',
           'Resultado',
@@ -4469,6 +5529,9 @@
           t.time,
           t.direction,
           t.btc_move,
+          t.entry_ask_cents != null ? t.entry_ask_cents : '',
+          t.exit_bid_cents != null ? t.exit_bid_cents : '',
+          t.shares != null ? t.shares : '',
           t.conf,
           Number(t.stake || 0).toFixed(2),
           t.outcome,
@@ -4491,6 +5554,256 @@
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    let latestPatternCtx = null;
+    let lastConstellationPatternKey = '';
+    window.updatePatternExplorerUI = function(patternCtx) {
+      if (!patternCtx || !patternCtx.active_pattern) return;
+      latestPatternCtx = patternCtx;
+
+      const judgment = String(patternCtx.judgment || 'NEUTRAL').toUpperCase();
+      const pillEl = document.getElementById('patternJudgmentPill');
+      if (pillEl) {
+        if (judgment === 'FAVORABLE') {
+          pillEl.textContent = 'FAVORABLE';
+          pillEl.className = 'conf-pill pass';
+          pillEl.style.borderColor = '';
+          pillEl.style.color = '';
+          pillEl.style.background = '';
+        } else if (judgment === 'TRAP_AVOID') {
+          pillEl.textContent = 'EVITAR / TRAMPA';
+          pillEl.className = 'conf-pill';
+          pillEl.style.borderColor = 'rgba(239,68,68,0.55)';
+          pillEl.style.color = '#fca5a5';
+          pillEl.style.background = 'rgba(239,68,68,0.14)';
+        } else {
+          pillEl.textContent = 'NEUTRAL';
+          pillEl.className = 'conf-pill';
+          pillEl.style.borderColor = 'rgba(56,189,248,0.45)';
+          pillEl.style.color = '#7dd3fc';
+          pillEl.style.background = 'rgba(56,189,248,0.10)';
+        }
+      }
+
+      const activeEl = document.getElementById('patternActiveVal');
+      if (activeEl) {
+        activeEl.textContent = String(patternCtx.pattern_label || patternCtx.active_pattern || '--');
+      }
+
+      const biasEl = document.getElementById('patternBiasRegimeVal');
+      if (biasEl) {
+        const bias = String(patternCtx.direction_bias || 'NEUTRAL');
+        const reg = String(patternCtx.vol_regime || 'NORMAL_VOL');
+        biasEl.textContent = `${bias} • ${reg}`;
+        biasEl.style.color = bias === 'UP' ? '#34d399' : (bias === 'DOWN' ? '#f87171' : '#94a3b8');
+      }
+
+      const wrEl = document.getElementById('patternWinRateVal');
+      if (wrEl) {
+        const wr = Number(patternCtx.win_rate_pct || 50.0).toFixed(1);
+        const wilson = Number(patternCtx.wilson_lower_pct || 0.0).toFixed(1);
+        const nSamples = Number(patternCtx.n_samples || 0);
+        const sqlN = Number(patternCtx.sqlite_samples || 0);
+        wrEl.textContent = `WR ${wr}% / Wilson ${wilson}% (n=${nSamples}, SQL=${sqlN})`;
+        wrEl.style.color = judgment === 'FAVORABLE' ? '#34d399' : (judgment === 'TRAP_AVOID' ? '#f87171' : '#fbbf24');
+      }
+
+      const topEl = document.getElementById('patternTopSummaryVal');
+      if (topEl) {
+        const tops = Array.isArray(patternCtx.top_patterns) ? patternCtx.top_patterns : [];
+        if (tops.length > 0) {
+          const t0 = tops[0];
+          const t0Short = String(t0.label || t0.pattern_code || '').split('(')[0].trim();
+          topEl.textContent = `${t0Short} (${Number(t0.wilson_lower_pct || 0).toFixed(1)}% Wilson, n=${Number(t0.n_samples || 0)})`;
+        } else {
+          topEl.textContent = 'Acumulando muestras...';
+        }
+      }
+
+      const noteEl = document.getElementById('patternSummaryNote');
+      if (noteEl && patternCtx.summary_note) {
+        noteEl.textContent = patternCtx.summary_note;
+      }
+
+      const patKey = `${patternCtx.active_pattern}:${judgment}`;
+      if (window.emitConstellationThrottled && patKey !== lastConstellationPatternKey) {
+        lastConstellationPatternKey = patKey;
+        const shortLabel = `${String(patternCtx.active_pattern || '').slice(0, 12)} (${judgment === 'TRAP_AVOID' ? 'EVITAR' : judgment})`;
+        const patColor = judgment === 'FAVORABLE' ? '#10b981' : (judgment === 'TRAP_AVOID' ? '#ef4444' : '#c084fc');
+        window.emitConstellationThrottled('pattern', 2, 5, shortLabel, patColor, 6000);
+      } else if (window.emitConstellationThrottled) {
+        const shortLabel = `${String(patternCtx.active_pattern || '').slice(0, 10)} W=${Number(patternCtx.wilson_lower_pct || 0).toFixed(0)}%`;
+        const patColor = judgment === 'FAVORABLE' ? '#10b981' : (judgment === 'TRAP_AVOID' ? '#ef4444' : '#c084fc');
+        window.emitConstellationThrottled('pattern', 2, 5, shortLabel, patColor, 6000);
+      }
+    };
+
+    window.renderOhlcvCandlestickChart = function(candles, ptbVal, orders) {
+      const canvas = document.getElementById('candlesOhlcvCanvas');
+      if (!canvas || !Array.isArray(candles) || candles.length < 3) return;
+      const rect = canvas.parentElement ? canvas.parentElement.getBoundingClientRect() : { width: 720, height: 230 };
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(320, Math.floor(rect.width || 720));
+      const h = Math.max(180, Math.floor(rect.height || 230));
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+
+      const padL = 58, padR = 14, padT = 16, padB = 26;
+      const plotW = Math.max(60, w - padL - padR);
+      const plotH = Math.max(60, h - padT - padB);
+
+      let minP = Infinity, maxP = -Infinity;
+      candles.forEach(c => {
+        if (c.low < minP) minP = c.low;
+        if (c.high > maxP) maxP = c.high;
+      });
+      if (ptbVal && isFinite(ptbVal) && ptbVal > 0) {
+        minP = Math.min(minP, ptbVal);
+        maxP = Math.max(maxP, ptbVal);
+      }
+      const span = Math.max(10.0, maxP - minP);
+      minP -= span * 0.08;
+      maxP += span * 0.08;
+      const yOf = (p) => padT + ((maxP - p) / Math.max(1e-6, maxP - minP)) * plotH;
+
+      // Grid horizontal + etiquetas de precio
+      ctx.strokeStyle = 'rgba(148,163,184,0.12)';
+      ctx.lineWidth = 1;
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '10px Consolas, monospace';
+      for (let g = 0; g <= 4; g++) {
+        const py = padT + (plotH * g) / 4;
+        const pVal = maxP - ((maxP - minP) * g) / 4;
+        ctx.beginPath();
+        ctx.moveTo(padL, py);
+        ctx.lineTo(w - padR, py);
+        ctx.stroke();
+        ctx.fillText(`$${pVal.toFixed(0)}`, 4, py + 3);
+      }
+
+      // Línea Price To Beat
+      if (ptbVal && isFinite(ptbVal) && ptbVal > 0) {
+        const yPtb = yOf(ptbVal);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(padL, yPtb);
+        ctx.lineTo(w - padR, yPtb);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const n = candles.length;
+      const stepX = plotW / n;
+      const bodyW = Math.max(3, Math.min(11, stepX * 0.62));
+      const orderByTs = {};
+      (orders || []).forEach(o => {
+        if (o && o.status === 'EXECUTED' && o.candle_timestamp) {
+          orderByTs[Number(o.candle_timestamp)] = o;
+        }
+      });
+
+      // EMA-9 causal sobre cierres
+      const emaPts = [];
+      let emaVal = candles[0].close;
+      const alpha = 2.0 / (9.0 + 1.0);
+      for (let i = 0; i < n; i++) {
+        const c = candles[i];
+        emaVal = i === 0 ? c.close : (alpha * c.close + (1.0 - alpha) * emaVal);
+        const cx = padL + (i + 0.5) * stepX;
+        emaPts.push([cx, yOf(emaVal)]);
+
+        const bull = c.close >= c.open;
+        const col = bull ? '#10b981' : '#ef4444';
+        ctx.strokeStyle = col;
+        ctx.fillStyle = col;
+        ctx.lineWidth = 1.2;
+        // Mecha
+        ctx.beginPath();
+        ctx.moveTo(cx, yOf(c.high));
+        ctx.lineTo(cx, yOf(c.low));
+        ctx.stroke();
+        // Cuerpo
+        const yTop = yOf(Math.max(c.open, c.close));
+        const yBot = yOf(Math.min(c.open, c.close));
+        const bh = Math.max(1.5, yBot - yTop);
+        ctx.fillRect(cx - bodyW / 2, yTop, bodyW, bh);
+
+        // Etiquetas de tiempo cada 8 velas
+        if (i % 8 === 0 || i === n - 1) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillText(c.time || '', cx - 14, h - 8);
+        }
+
+        // Marcador de orden ejecutada en esa vela
+        const ord = orderByTs[Number(c.ts)];
+        if (ord) {
+          const isUp = String(ord.outcome_side || 'UP').toUpperCase() === 'UP';
+          ctx.fillStyle = ord.side === 'SELL' ? '#f59e0b' : (isUp ? '#34d399' : '#f87171');
+          ctx.font = 'bold 10px Consolas, monospace';
+          ctx.fillText(ord.side === 'SELL' ? '◆' : (isUp ? '▲' : '▼'), cx - 4, isUp ? Math.min(h - 28, yOf(c.low) + 12) : Math.max(padT + 10, yOf(c.high) - 4));
+          ctx.font = '10px Consolas, monospace';
+        }
+      }
+
+      // Curva EMA-9
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      emaPts.forEach(([px, py], idx) => {
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    let _lastOhlcvAuditSyncMs = 0;
+    window.syncOhlcvAndAudit = async function() {
+      const now = Date.now();
+      if ((now - _lastOhlcvAuditSyncMs) < 5000) return;
+      _lastOhlcvAuditSyncMs = now;
+      try {
+        const [cRes, aRes] = await Promise.all([
+          fetch('/api/candles_ohlcv'),
+          fetch('/api/audit/verify_chain')
+        ]);
+        if (cRes.ok) {
+          const cd = await cRes.json();
+          if (cd && Array.isArray(cd.candles)) {
+            window.renderOhlcvCandlestickChart(cd.candles, cd.price_to_beat || priceToBeat, cd.recent_orders || []);
+            const metaEl = document.getElementById('ohlcvMetaPill');
+            if (metaEl && cd.candles.length) {
+              const lastC = cd.candles[cd.candles.length - 1];
+              metaEl.textContent = `5m OHLCV (${cd.candles.length} velas cerradas) • Última: $${Number(lastC.close).toLocaleString('en-US', { minimumFractionDigits: 2 })} • EMA9`;
+            }
+          }
+        }
+        if (aRes.ok) {
+          const ad = await aRes.json();
+          const ch = (ad && ad.chain) || {};
+          const badge = document.getElementById('auditChainBadge');
+          if (badge) {
+            const shortH = String(ch.head_hash || '').slice(0, 10);
+            if (ch.valid) {
+              badge.textContent = `🔐 Bitácora SHA-256: Íntegra (${Number(ch.total_entries || 0)} • ${shortH}…)`;
+              badge.className = 'conf-pill pass';
+            } else {
+              badge.textContent = `⚠️ Bitácora SHA-256: Alterada (#${ch.broken_seq})`;
+              badge.className = 'conf-pill';
+            }
+          }
+        }
+      } catch (_) {}
     };
 
     // 7. Sincronizar RL y parámetros de mercado en segundo plano con server.py
@@ -4540,6 +5853,12 @@
         }
         if (latestMa.agents && latestMa.agents.scout) {
           lastSyncLiquidityScore = Number(latestMa.agents.scout.liquidity_score || 92);
+        }
+        if (data.pattern_explorer && window.updatePatternExplorerUI) {
+          window.updatePatternExplorerUI(data.pattern_explorer);
+        }
+        if (window.syncOhlcvAndAudit) {
+          window.syncOhlcvAndAudit();
         }
         renderL2AndEdgeSection(true);
 
@@ -4663,8 +5982,9 @@
     }
 
     // =========================================================================
-    // CONSTELACIÓN DE ARQUITECTURA COMPLETA EN TIEMPO REAL:
-    // 7 NODOS + 8 FLUJOS ANIMADOS CON TELEMETRÍA EN VIVO
+    // =========================================================================
+    // CONSTELACIÓN DE ARQUITECTURA COMPLETA EN TIEMPO REAL (EVENT-DRIVEN):
+    // 8 NODOS + DISPARO REAL EN CUANTO SE TRANSMITE INFORMACIÓN (SIN CICLO PREPROGRAMADO)
     // =========================================================================
     const skyCanvas = document.getElementById('constellationCanvas');
     if (skyCanvas) {
@@ -4673,7 +5993,7 @@
       function resizeSky() {
         const r = skyCanvas.parentElement.getBoundingClientRect();
         skyCanvas.width = Math.max(320, r.width);
-        skyCanvas.height = Math.max(260, r.height);
+        skyCanvas.height = Math.max(280, r.height);
       }
       window.addEventListener('resize', resizeSky);
       resizeSky();
@@ -4685,43 +6005,54 @@
         phase: idx * 0.7
       }));
 
-      const curvedPhotons = [
-        {
-          from: 0, to: 1, t: 0.04, speed: 0.0085, curveOffset: -46, color: '#38bdf8',
-          labelFn: () => `BTC $${liveSpotPrice ? Math.round(liveSpotPrice).toLocaleString('en-US') : '--'} • 24D`
-        },
-        {
-          from: 0, to: 3, t: 0.22, speed: 0.0065, curveOffset: -74, color: '#06b6d4',
-          labelFn: () => `CLOB ${currentUpCents}¢/${currentDownCents}¢ (${realClobSource === 'clob_ws_live' ? 'WS' : (realClobSource === 'clob_api_live' ? 'API' : 'EST')})`
-        },
-        {
-          from: 1, to: 2, t: 0.35, speed: 0.0085, curveOffset: -46, color: '#c084fc',
-          labelFn: () => `MLP+XGB → P1 ${point1ModelConfPct.toFixed(1)}%`
-        },
-        {
-          from: 2, to: 4, t: 0.50, speed: 0.0080, curveOffset: 24, color: '#a855f7',
-          labelFn: () => `Laya-1: ${layaTrend}`
-        },
-        {
-          from: 3, to: 4, t: 0.64, speed: 0.0080, curveOffset: 38, color: '#60a5fa',
-          labelFn: () => `Laya-2: Kelly ${currentKellyFractionPct.toFixed(1)}%`
-        },
-        {
-          from: 4, to: 5, t: 0.78, speed: 0.0085, curveOffset: 44, color: '#f59e0b',
-          labelFn: () => {
-            const act = (latestOfficeDesk && latestOfficeDesk.qwen_brain && latestOfficeDesk.qwen_brain.action) || 'HOLD';
-            return `CIO: ${act} (${(latestOfficeDesk && latestOfficeDesk.qwen_brain && latestOfficeDesk.qwen_brain.latency_ms ? Math.round(latestOfficeDesk.qwen_brain.latency_ms) + 'ms' : 'JSON')})`;
-          }
-        },
-        {
-          from: 5, to: 6, t: 0.90, speed: 0.0085, curveOffset: 44, color: '#10b981',
-          labelFn: () => isLastMinuteLocked ? 'Bloqueo <60s' : (dual85Passed ? `Dual>85% ✔ TP/SL` : `P1/P2 • +${userTakeProfitPct}%/-${userStopLossPct}%`)
-        },
-        {
-          from: 6, to: 1, t: 0.14, speed: 0.0055, curveOffset: 76, color: '#34d399',
-          labelFn: () => `Feedback RL + SQLite WAL`
-        }
+      // Aristas reales de la arquitectura (8 nodos)
+      const topologyEdges = [
+        [0, 1, -38],
+        [0, 3, -58],
+        [0, 4, -74],
+        [1, 2, -32],
+        [2, 5, 22],
+        [3, 5, 32],
+        [4, 5, 42],
+        [2, 6, 18],
+        [3, 6, 30],
+        [4, 6, 44],
+        [5, 6, 36],
+        [6, 7, 36],
+        [7, 4, 66],
+        [7, 1, 82]
       ];
+      const edgeCurveLookup = {};
+      topologyEdges.forEach(([a, b, c]) => { edgeCurveLookup[`${a}->${b}`] = c; });
+
+      const activePhotons = [];
+      const nodeFlash = new Array(8).fill(0);
+      const lastThrottleMap = {};
+
+      window.emitConstellationPacket = function(fromNode, toNode, label, color = '#38bdf8', speed = 0.024) {
+        if (fromNode < 0 || fromNode > 7 || toNode < 0 || toNode > 7) return;
+        if (activePhotons.length >= 26) activePhotons.shift();
+        const curveOffset = edgeCurveLookup[`${fromNode}->${toNode}`] !== undefined
+          ? edgeCurveLookup[`${fromNode}->${toNode}`]
+          : (fromNode < toNode ? -32 : 48);
+        activePhotons.push({
+          from: fromNode,
+          to: toNode,
+          t: 0.0,
+          speed: speed,
+          curveOffset: curveOffset,
+          color: color,
+          label: String(label || '')
+        });
+        nodeFlash[fromNode] = 1.0;
+      };
+
+      window.emitConstellationThrottled = function(key, fromNode, toNode, label, color, minIntervalMs = 400) {
+        const now = performance.now();
+        if (lastThrottleMap[key] && (now - lastThrottleMap[key]) < minIntervalMs) return;
+        lastThrottleMap[key] = now;
+        window.emitConstellationPacket(fromNode, toNode, label, color);
+      };
 
       function getSingleStars(w, h) {
         const od = latestOfficeDesk || {};
@@ -4731,57 +6062,64 @@
         const l1Tag = (od.laya_1 && od.laya_1.mode === 'llm_scouts') ? (od.laya_1.model || 'qwen3:1.7b') : 'Determ. <2ms';
         const cioTag = (od.qwen_brain && od.qwen_brain.model) ? od.qwen_brain.model : 'qwen3:4b';
         const cioAct = (od.qwen_brain && od.qwen_brain.action) ? od.qwen_brain.action : 'HOLD';
-        const archTag = (latestRl && latestRl.architecture) ? 'MLP-Lags24+XGB' : 'MLP-Lags24+XGB';
+        const mbW = metaBanditState.weights || DEFAULT_META_BANDIT_WEIGHTS;
         const paperEq = Number(window.__lastPaperEquityUsdc || 50000);
-        const yTop = h * 0.27;
+        const yTop = h * 0.25;
         const yBot = h * 0.72;
         return [
           {
-            title: '1. Oráculos & CLOB L2',
+            title: '1. Poly RTDS & CLOB',
             sub: `$${liveSpotPrice ? Math.round(liveSpotPrice).toLocaleString('en-US') : '--'} • ${currentUpCents}¢/${currentDownCents}¢`,
-            x: w * 0.13,
+            x: w * 0.11,
             y: yTop,
             color: '#38bdf8'
           },
           {
-            title: `2. ${archTag}`,
+            title: '2. MLP-Lags24+XGB',
             sub: `Fiab ${lastSyncCalibPct.toFixed(1)}% • Brier ${lastSyncBrierAfter.toFixed(3)}`,
-            x: w * 0.375,
+            x: w * 0.305,
             y: yTop,
             color: '#c084fc'
           },
           {
             title: '3. Laya-1 (Señal 5m)',
-            sub: `${l1Tag} • Conf ${l1c.toFixed(1)}%`,
-            x: w * 0.625,
+            sub: `${l1Tag} • ${l1c.toFixed(1)}%`,
+            x: w * 0.50,
             y: yTop,
             color: '#a855f7'
           },
           {
-            title: '4. Laya-2 (CLOB/Kelly)',
-            sub: `Spr ${lastSyncSpreadPct.toFixed(2)}% • Conf ${l2c.toFixed(1)}%`,
-            x: w * 0.87,
+            title: '4. Laya-2 (Stoikov/L2)',
+            sub: `Spr ${lastSyncSpreadPct.toFixed(2)}% • ${l2c.toFixed(1)}%`,
+            x: w * 0.695,
             y: yTop,
             color: '#60a5fa'
           },
           {
-            title: '5. Cerebro CIO Qwen',
+            title: '5. Laya-3 (OFI+Bandit)',
+            sub: `OFI ${currentClobOfiNorm >= 0 ? '+' : ''}${(currentClobOfiNorm * 100).toFixed(0)}% • ${(mbW.laya1 * 100).toFixed(0)}/${(mbW.laya2 * 100).toFixed(0)}/${(mbW.ofi1s * 100).toFixed(0)}`,
+            x: w * 0.89,
+            y: yTop,
+            color: '#fbbf24'
+          },
+          {
+            title: '6. Cerebro CIO Qwen',
             sub: `${cioTag} • ${cioAct} (${qwc.toFixed(1)}%)`,
-            x: w * 0.22,
+            x: w * 0.20,
             y: yBot,
             color: '#f59e0b'
           },
           {
-            title: '6. Barrera de Riesgo',
-            sub: isLastMinuteLocked ? `Bloqueado (${remainingWindowSec}s <60s)` : (dual85Passed ? `Dual>85% ✔ (${remainingWindowSec}s)` : `Espera • +${userTakeProfitPct}/-${userStopLossPct}%`),
+            title: '7. Barrera Riesgo CLOB',
+            sub: isLastMinuteLocked ? `Bloqueo (${remainingWindowSec}s <60s)` : (lastExecReport.state || `Espera (${remainingWindowSec}s)`),
             x: w * 0.50,
             y: yBot,
             color: isLastMinuteLocked ? '#ef4444' : (dual85Passed ? '#10b981' : '#fbbf24')
           },
           {
-            title: '7. Paper & Vivo + SQLite',
+            title: '8. Maker/Taker & SQLite',
             sub: `Vivo $${virtualBankroll.toFixed(0)} • Paper $${Math.round(paperEq).toLocaleString('en-US')}`,
-            x: w * 0.78,
+            x: w * 0.80,
             y: yBot,
             color: '#34d399'
           }
@@ -4804,7 +6142,7 @@
         skyCtx.clearRect(0, 0, w, h);
 
         bgFieldStars.forEach(bs => {
-          const alpha = 0.25 + 0.35 * ((Math.sin(time + bs.phase) + 1) * 0.5);
+          const alpha = 0.22 + 0.30 * ((Math.sin(time + bs.phase) + 1) * 0.5);
           skyCtx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
           skyCtx.beginPath();
           skyCtx.arc(bs.fx * w, bs.fy * h, bs.r, 0, Math.PI * 2);
@@ -4813,34 +6151,51 @@
 
         const stars = getSingleStars(w, h);
 
-        curvedPhotons.forEach(p => {
-          const sA = stars[p.from];
-          const sB = stars[p.to];
-          const ctrl = {
-            x: (sA.x + sB.x) * 0.5,
-            y: (sA.y + sB.y) * 0.5 + p.curveOffset
-          };
-
+        // Dibujar topología base (líneas tenues sin paquetes falsos)
+        topologyEdges.forEach(([a, b, cOff]) => {
+          const sA = stars[a];
+          const sB = stars[b];
+          if (!sA || !sB) return;
+          const ctrl = { x: (sA.x + sB.x) * 0.5, y: (sA.y + sB.y) * 0.5 + cOff };
           skyCtx.save();
-          skyCtx.strokeStyle = 'rgba(148, 163, 184, 0.20)';
-          skyCtx.lineWidth = 1.2;
+          skyCtx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+          skyCtx.lineWidth = 1.1;
           skyCtx.setLineDash([4, 5]);
           skyCtx.beginPath();
           skyCtx.moveTo(sA.x, sA.y);
           skyCtx.quadraticCurveTo(ctrl.x, ctrl.y, sB.x, sB.y);
           skyCtx.stroke();
           skyCtx.restore();
+        });
+
+        // Avanzar y renderizar únicamente paquetes disparados por eventos reales en vivo
+        for (let idx = activePhotons.length - 1; idx >= 0; idx--) {
+          const p = activePhotons[idx];
+          const sA = stars[p.from];
+          const sB = stars[p.to];
+          if (!sA || !sB) {
+            activePhotons.splice(idx, 1);
+            continue;
+          }
+          const ctrl = {
+            x: (sA.x + sB.x) * 0.5,
+            y: (sA.y + sB.y) * 0.5 + p.curveOffset
+          };
 
           p.t += p.speed;
-          if (p.t > 1.0) p.t = 0.0;
+          if (p.t >= 1.0) {
+            nodeFlash[p.to] = 1.0;
+            activePhotons.splice(idx, 1);
+            continue;
+          }
 
-          for (let k = 0; k < 10; k++) {
-            const tk = Math.max(0, p.t - k * 0.008);
+          for (let k = 0; k < 8; k++) {
+            const tk = Math.max(0, p.t - k * 0.012);
             const pt = bezierPt(sA, ctrl, sB, tk);
             skyCtx.fillStyle = p.color;
-            skyCtx.globalAlpha = (1 - k / 10) * 0.72;
+            skyCtx.globalAlpha = (1 - k / 8) * 0.78;
             skyCtx.beginPath();
-            skyCtx.arc(pt.x, pt.y, Math.max(1.2, 3.8 * (1 - k / 10)), 0, Math.PI * 2);
+            skyCtx.arc(pt.x, pt.y, Math.max(1.2, 3.8 * (1 - k / 8)), 0, Math.PI * 2);
             skyCtx.fill();
           }
           skyCtx.globalAlpha = 1.0;
@@ -4851,32 +6206,34 @@
           skyCtx.arc(head.x, head.y, 4.0, 0, Math.PI * 2);
           skyCtx.fill();
 
-          const liveLbl = typeof p.labelFn === 'function' ? p.labelFn() : (p.label || '');
-          skyCtx.save();
-          skyCtx.font = 'bold 10px Inter, sans-serif';
-          const lblW = skyCtx.measureText(liveLbl).width + 12;
-          const lblH = 17;
-          const lblY = Math.max(13, Math.min(h - 13, head.y + (p.curveOffset < 0 ? -13 : 16)));
-          const lblX = Math.max(lblW / 2 + 6, Math.min(w - lblW / 2 - 6, head.x));
-          skyCtx.fillStyle = 'rgba(7, 11, 20, 0.90)';
-          skyCtx.strokeStyle = p.color;
-          skyCtx.lineWidth = 1;
-          skyCtx.beginPath();
-          skyCtx.roundRect(lblX - lblW / 2, lblY - lblH / 2, lblW, lblH, 6);
-          skyCtx.fill();
-          skyCtx.stroke();
-          skyCtx.fillStyle = p.color;
-          skyCtx.textAlign = 'center';
-          skyCtx.textBaseline = 'middle';
-          skyCtx.fillText(liveLbl, lblX, lblY + 0.5);
-          skyCtx.restore();
-        });
+          if (p.label) {
+            skyCtx.save();
+            skyCtx.font = 'bold 10px Inter, sans-serif';
+            const lblW = skyCtx.measureText(p.label).width + 12;
+            const lblH = 17;
+            const lblY = Math.max(13, Math.min(h - 13, head.y + (p.curveOffset < 0 ? -13 : 16)));
+            const lblX = Math.max(lblW / 2 + 6, Math.min(w - lblW / 2 - 6, head.x));
+            skyCtx.fillStyle = 'rgba(7, 11, 20, 0.90)';
+            skyCtx.strokeStyle = p.color;
+            skyCtx.lineWidth = 1;
+            skyCtx.beginPath();
+            skyCtx.roundRect(lblX - lblW / 2, lblY - lblH / 2, lblW, lblH, 6);
+            skyCtx.fill();
+            skyCtx.stroke();
+            skyCtx.fillStyle = p.color;
+            skyCtx.textAlign = 'center';
+            skyCtx.textBaseline = 'middle';
+            skyCtx.fillText(p.label, lblX, lblY + 0.5);
+            skyCtx.restore();
+          }
+        }
 
         stars.forEach((st, idx) => {
-          const pulse = 1 + 0.14 * Math.sin(time * 2 + idx);
+          nodeFlash[idx] = Math.max(0, nodeFlash[idx] - 0.045);
+          const pulse = 1 + 0.08 * Math.sin(time * 1.8 + idx) + 0.22 * nodeFlash[idx];
           const grad = skyCtx.createRadialGradient(st.x, st.y, 2, st.x, st.y, 28 * pulse);
           grad.addColorStop(0, st.color);
-          grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.14)');
+          grad.addColorStop(0.35, `rgba(255, 255, 255, ${(0.12 + 0.25 * nodeFlash[idx]).toFixed(2)})`);
           grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
           skyCtx.fillStyle = grad;
           skyCtx.beginPath();
@@ -4899,12 +6256,12 @@
 
           const safeX = Math.max(76, Math.min(w - 76, st.x));
           skyCtx.fillStyle = '#ffffff';
-          skyCtx.font = 'bold 11.5px Inter, sans-serif';
+          skyCtx.font = 'bold 11.2px Inter, sans-serif';
           skyCtx.textAlign = 'center';
           skyCtx.fillText(st.title, safeX, st.y + 27);
 
           skyCtx.fillStyle = st.color;
-          skyCtx.font = '10.2px Consolas, monospace';
+          skyCtx.font = '10px Consolas, monospace';
           skyCtx.fillText(st.sub, safeX, st.y + 42);
         });
 
@@ -4922,7 +6279,7 @@
     startLiveWebSockets();
     syncAgentsBackground('/api/compare');
     setInterval(() => {
-      if (!document.hidden) syncAgentsBackground('/api/compare');
+      syncAgentsBackground('/api/compare');
     }, 5500);
 
     // ============================================================================
@@ -4946,11 +6303,23 @@
           .replace(/"/g, '&quot;');
       }
 
+      let lastConstellationCycNum = -1;
       function syncOfficeConfElements(payload) {
         const cyc = (payload && payload.latest_cycle) || {};
         const llm = cyc.llm || {};
         const desk = llm.office_desk || {};
         latestOfficeDesk = desk;
+        if (cyc.cycle_num && cyc.cycle_num !== lastConstellationCycNum) {
+          lastConstellationCycNum = cyc.cycle_num;
+          if (window.emitConstellationPacket) {
+            const act = (desk.qwen_brain && desk.qwen_brain.action) || (llm.proposal && llm.proposal.action) || 'HOLD';
+            const lat = (desk.qwen_brain && desk.qwen_brain.latency_ms) ? `${Math.round(desk.qwen_brain.latency_ms)}ms` : 'JSON';
+            window.emitConstellationPacket(2, 5, `Laya-1 → CIO`, '#a855f7', 0.022);
+            window.emitConstellationPacket(3, 5, `Laya-2 → CIO`, '#60a5fa', 0.022);
+            window.emitConstellationPacket(4, 5, `Laya-3 → CIO`, '#fbbf24', 0.022);
+            window.emitConstellationPacket(5, 6, `CIO: ${act} (${lat})`, '#f59e0b', 0.020);
+          }
+        }
         const fc = cyc.forecast || {};
         const l1c = desk.laya_1 && desk.laya_1.confidence_pct !== undefined
           ? Number(desk.laya_1.confidence_pct)
@@ -4974,11 +6343,118 @@
         if (el2n && desk.laya_2 && desk.laya_2.note) el2n.textContent = `[${desk.laya_2.execution_status || 'CAUTIOUS'}] ${desk.laya_2.note}`;
         if (elq) { elq.textContent = `${qwc.toFixed(1)}%`; elq.style.color = qwc > 85 ? '#34d399' : '#fbbf24'; }
         if (elqn && desk.qwen_brain && desk.qwen_brain.justification) elqn.textContent = `[${desk.qwen_brain.action || 'HOLD'}] ${desk.qwen_brain.justification}`;
+
+        // Actualizar tarjeta dedicada "Dictamen del Cerebro CIO (Qwen)"
+        const risk = cyc.risk || {};
+        const prop = llm.proposal || {};
+        const lCfg = (payload && payload.llm_config) || {};
+        const stNow = (payload && payload.agent_state) || {};
+        const cioAction = String((desk.qwen_brain && desk.qwen_brain.action) || prop.action || 'HOLD').toUpperCase();
+        const finalAction = String(risk.final_action || cioAction).toUpperCase();
+        const cioJust = String((desk.qwen_brain && desk.qwen_brain.justification) || prop.justification || 'Esperando primer ciclo de evaluación del Cerebro CIO...');
+        const cioModel = String((desk.qwen_brain && desk.qwen_brain.model) || lCfg.active_cio_model || llm.model || 'qwen3:4b');
+        const cioLatMs = Number((desk.qwen_brain && desk.qwen_brain.latency_ms) || llm.latency_ms || 0);
+        const rawCioDir = String(fc.target_outcome_side || (stNow.position_side && stNow.position_side !== 'FLAT' ? stNow.position_side : 'NEUTRAL')).toUpperCase();
+        const cioDir = (rawCioDir === 'UP' || rawCioDir === 'DOWN') ? rawCioDir : 'NEUTRAL';
+
+        unifiedAgentStatus = String(stNow.status || 'RUNNING').toUpperCase();
+        cioPermit = {
+          action: cioAction,
+          finalAction: finalAction,
+          allowedSide: cioDir,
+          riskStatus: String(risk.risk_status || ''),
+          cycleNum: Number(cyc.cycle_num || 0),
+          updatedMs: Date.now()
+        };
+        const autoChkSync = document.getElementById('autoBetCheck');
+        if (autoChkSync) {
+          autoChkSync.checked = (unifiedAgentStatus === 'RUNNING' && !circuitBreakerTripped);
+        }
+        updateFastDOM('CIO-SYNC');
+
+        const modLatPill = document.getElementById('cioModelLatencyPill');
+        if (modLatPill) {
+          modLatPill.textContent = `${cioModel} • ${cioLatMs.toFixed(0)} ms`;
+        }
+        const actPill = document.getElementById('cioVerdictActionPill');
+        if (actPill) {
+          actPill.textContent = cioAction;
+          if (cioAction === 'BUY') {
+            actPill.className = 'conf-pill pass';
+            actPill.style.borderColor = '';
+            actPill.style.color = '';
+            actPill.style.background = '';
+          } else if (cioAction === 'SELL') {
+            actPill.className = 'conf-pill';
+            actPill.style.borderColor = 'rgba(239,68,68,0.55)';
+            actPill.style.color = '#fca5a5';
+            actPill.style.background = 'rgba(239,68,68,0.14)';
+          } else {
+            actPill.className = 'conf-pill';
+            actPill.style.borderColor = 'rgba(56,189,248,0.45)';
+            actPill.style.color = '#7dd3fc';
+            actPill.style.background = 'rgba(56,189,248,0.12)';
+          }
+        }
+        const vsEl = document.getElementById('cioVsFinalVal');
+        if (vsEl) {
+          vsEl.textContent = `${cioAction} → ${finalAction}`;
+          vsEl.style.color = finalAction === 'BUY' ? '#34d399' : (finalAction === 'SELL' ? '#f87171' : '#c084fc');
+        }
+        const consEl = document.getElementById('cioConsensusSideVal');
+        if (consEl) {
+          consEl.textContent = `${qwc.toFixed(1)}% • ${cioDir}`;
+          consEl.style.color = qwc > 85 ? '#34d399' : '#38bdf8';
+        }
+        const rskStatusEl = document.getElementById('cioRiskStatusVal');
+        if (rskStatusEl) {
+          rskStatusEl.textContent = String(risk.risk_status || stNow.status || '--');
+          rskStatusEl.style.color = risk.approved ? '#34d399' : '#fbbf24';
+        }
+        const cycEl = document.getElementById('cioCandleCycleVal');
+        if (cycEl) {
+          const cNum = cyc.cycle_num || stNow.total_cycles || 0;
+          const cIso = cyc.candle_iso || stNow.last_candle_iso || '--';
+          const cShort = cIso.length >= 16 ? cIso.slice(11, 16) + 'Z' : cIso;
+          cycEl.textContent = cNum ? `#${cNum} • ${cShort}` : cShort;
+        }
+        const justBoxEl = document.getElementById('cioJustificationBox');
+        if (justBoxEl) {
+          justBoxEl.textContent = cioJust;
+        }
+        const rskLineEl = document.getElementById('cioRiskReasonLine');
+        if (rskLineEl) {
+          rskLineEl.textContent = `Barrera determinista: ${risk.reason || 'Sin restricciones activadas en el último ciclo.'}`;
+        }
+        const tbodyEl = document.getElementById('cioRecentDecisionsBody');
+        if (tbodyEl) {
+          const rec = (payload && Array.isArray(payload.recent_decisions_live)) ? payload.recent_decisions_live.slice(0, 5) : [];
+          if (!rec.length) {
+            tbodyEl.innerHTML = '<tr class="empty-row"><td colspan="5">Sin dictámenes recientes en SQLite todavía.</td></tr>';
+          } else {
+            tbodyEl.innerHTML = rec.map(d => {
+              const cIso = String(d.candle_iso || '--');
+              const cDisp = cIso.length >= 19 ? cIso.slice(11, 19) + 'Z' : cIso;
+              const lAct = String(d.llm_action || 'HOLD').toUpperCase();
+              const fAct = String(d.final_action || lAct).toUpperCase();
+              const lCol = lAct === 'BUY' ? '#34d399' : (lAct === 'SELL' ? '#f87171' : '#38bdf8');
+              const fCol = fAct === 'BUY' ? '#34d399' : (fAct === 'SELL' ? '#f87171' : '#94a3b8');
+              const rCol = d.risk_approved ? '#34d399' : '#fbbf24';
+              const jTxt = String(d.llm_justification || '').slice(0, 120);
+              return `<tr>
+                <td>${escHtml(cDisp)}</td>
+                <td style="font-weight:800;color:${lCol};">${escHtml(lAct)}</td>
+                <td style="font-weight:700;color:${fCol};">${escHtml(fAct)}</td>
+                <td style="color:${rCol};">${escHtml(d.risk_status || '--')}</td>
+                <td style="color:#cbd5e1;">${escHtml(jTxt)}</td>
+              </tr>`;
+            }).join('');
+          }
+        }
       }
 
       async function fetchAgentStatus(force = false) {
         if (agentStatusInFlight && !force) return;
-        if (!force && document.hidden) return;
         agentStatusInFlight = true;
         try {
           const res = await fetch('/api/final_agent/status', { credentials: 'same-origin' });
@@ -4992,12 +6468,21 @@
           if (prevPaperShares !== null) {
             if (prevPaperShares <= 0 && curShares > 0) {
               if (window.playTradeSound) window.playTradeSound('OPEN');
+              if (window.emitConstellationPacket) {
+                window.emitConstellationPacket(6, 7, `PAPER BUY ${curShares.toFixed(1)} sh`, '#10b981', 0.020);
+              }
             } else if (prevPaperShares > 0 && curShares <= 0) {
               if (window.playTradeSound) window.playTradeSound(curPnl >= prevPaperNetPnl ? 'CLOSE_WIN' : 'CLOSE_LOSS');
+              if (window.emitConstellationPacket) {
+                window.emitConstellationPacket(6, 7, `PAPER SELL`, curPnl >= prevPaperNetPnl ? '#10b981' : '#ef4444', 0.020);
+              }
             }
           }
           prevPaperShares = curShares;
           prevPaperNetPnl = curPnl;
+          if (statePayload && statePayload.pattern_explorer && window.updatePatternExplorerUI) {
+            window.updatePatternExplorerUI(statePayload.pattern_explorer);
+          }
           syncOfficeConfElements(statePayload);
           renderPanel();
         } catch (err) {
@@ -5009,6 +6494,24 @@
       window.refreshFinalAgentPanel = () => fetchAgentStatus(true);
 
       window.triggerAgentControl = async function(action, liquidateOnStop) {
+        const cleanAct = String(action || '').toUpperCase();
+        if (cleanAct === 'START') {
+          circuitBreakerTripped = false;
+          circuitBreakerUntilMs = 0;
+          consecutiveLossStreak = 0;
+          circuitBreakerReason = '';
+          sessionPeakBankroll = Math.max(sessionPeakBankroll, virtualBankroll);
+          unifiedAgentStatus = 'RUNNING';
+        } else if (cleanAct === 'PAUSE' || cleanAct === 'STOP') {
+          unifiedAgentStatus = (cleanAct === 'STOP' ? 'STOPPED' : 'PAUSED');
+          pendingEntryOrder = null;
+        }
+        const autoChkCtrl = document.getElementById('autoBetCheck');
+        if (autoChkCtrl && (cleanAct === 'START' || cleanAct === 'PAUSE' || cleanAct === 'STOP')) {
+          autoChkCtrl.checked = (unifiedAgentStatus === 'RUNNING' && !circuitBreakerTripped);
+        }
+        updateFastDOM('CONTROL');
+        saveSimStateToStorage();
         try {
           const res = await fetch('/api/final_agent/control', {
             method: 'POST',
