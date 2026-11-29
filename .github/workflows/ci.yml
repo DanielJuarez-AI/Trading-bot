@@ -1,0 +1,83 @@
+name: CI — Laya Polymarket AI Trading App
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify-backend-frontend-and-rubric:
+    runs-on: ubuntu-latest
+    env:
+      OLLAMA_STRICT_NATIVE: "false"
+      ALLOW_REAL_POLYMARKET_ORDERS: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile Python modules
+        run: |
+          python -m py_compile server.py polymarket_final_agent.py ollama_gateway.py persistence_db.py pattern_explorer.py strategy_rules.py model_evaluation.py rl_agent.py agents_orchestrator.py paper_trading_sim.py scripts/generate_rubric_evidence.py tests/test_rubric_verification.py
+
+      - name: Check inline JavaScript syntax in index.html
+        run: |
+          python - <<'PY'
+          import pathlib, re, subprocess, tempfile
+          html = pathlib.Path("index.html").read_text(encoding="utf-8")
+          scripts = [
+              m.group(2)
+              for m in re.finditer(r"<script([^>]*)>([\s\S]*?)</script>", html, re.I)
+              if "application/ld+json" not in m.group(1) and "src=" not in m.group(1)
+          ]
+          out = pathlib.Path(tempfile.gettempdir()) / "index_inline.js"
+          out.write_text("\n".join(scripts), encoding="utf-8")
+          res = subprocess.run(["node", "--check", str(out)], capture_output=True, text=True)
+          print(res.stderr or "JS_SYNTAX_OK")
+          raise SystemExit(res.returncode)
+          PY
+
+      - name: Security & Paper-Only guard check
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          cfg = json.loads(pathlib.Path("config/risk_config.json").read_text(encoding="utf-8"))
+          assert cfg["security_controls"]["allow_real_polymarket_orders"] is False
+          assert cfg["security_controls"]["llm_can_modify_risk_limits"] is False
+          assert cfg["allow_leverage"] is False
+          assert cfg["allow_short_selling"] is False
+          assert not pathlib.Path(".env").exists(), ".env must not be committed to Git"
+          html = pathlib.Path("index.html").read_text(encoding="utf-8")
+          assert "LAYA_BACKEND_API_KEY" not in html
+          assert "OLLAMA_GATEWAY_API_KEY" not in html
+          print("SECURITY_GUARDS_OK")
+          PY
+
+      - name: Run Walk-Forward OOS ML/DL Benchmark
+        run: |
+          python model_evaluation.py --check
+
+      - name: Run full Rubric Verification Test Suite
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Type-check Frontend React + TypeScript
+        working-directory: frontend
+        run: |
+          npm install --no-audit --no-fund
+          npx tsc --noEmit

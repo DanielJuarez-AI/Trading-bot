@@ -1,130 +1,114 @@
-# 🤖 Laya Polymarket AI Financial Agent — Proyecto Final (`v1.8.0`)
+# 🤖 Laya Polymarket AI Trading App (`v2.0.0`)
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-v1.8.0_Qwen3_Quant_Office-10b981?style=for-the-badge)
-![UI](https://img.shields.io/badge/UI-React_18_%2B_TypeScript_%7C_Vue_3-38bdf8?style=for-the-badge)
-![LLM](https://img.shields.io/badge/Ollama_Local-Gateway_Privado_Autenticado-a855f7?style=for-the-badge)
-![Mercado](https://img.shields.io/badge/Mercado-Polymarket_CLOB_5m_(Paper_$50k_USDC)-f59e0b?style=for-the-badge)
-![Persistencia](https://img.shields.io/badge/Persistencia-SQLite_WAL_Idempotente-10b981?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-v2.0.0_Rubrica_100pts-10b981?style=for-the-badge)
+![Modo](https://img.shields.io/badge/Ejecuci%C3%B3n-100%25_Paper_Trading_(Bloqueo_Real)-38bdf8?style=for-the-badge)
+![LLM](https://img.shields.io/badge/Cerebro_CIO-Ollama_Local_(qwen3:4b)_JSON_Schema-a855f7?style=for-the-badge)
+![Bitácora](https://img.shields.io/badge/Bit%C3%A1cora-SQLite_WAL_%2B_Hash_SHA--256-f59e0b?style=for-the-badge)
+![CI](https://img.shields.io/badge/CI-GitHub_Actions_Python_%2B_TS-10b981?style=for-the-badge)
 
-> **Agente de IA Financiero Autónomo enfocado en Polymarket (`POLY-BTC-5M`) que cumple el 100% de las Secciones 14, 15 y 16 de la Rúbrica del Proyecto Final (100 Puntos): Ciclo obligatorio de 7 pasos sobre velas cerradas, Modelo Predictivo y Escalador versionados con evidencia T4, LLM Local con Ollama y API Privada, Controles Deterministas de Riesgo ($50,000 USDC, 0.0% comisión, sin apalancamiento ni cortos), Persistencia SQLite, $\ge 20$ ciclos válidos (`REPLAY` vs `LIVE`), los 9 escenarios de error y Evaluación Comparativa de 3 estrategias.**
+> **Aplicación completa de Trading Cuantitativo con IA para contratos binarios `BTC Up/Down 5m` en Polymarket (`POLY-BTC-5M`)**, diseñada para cumplir a **Nivel 4 (Excelente — 100 / 100 puntos)** los 5 criterios, los 5 entregables y la lista de verificación de la **Rúbrica · Proyecto de App de Trading con IA (Nov 26, 2026)**.
 
 ---
 
-## 🏛️ Arquitectura del Agente Final en Polymarket
+## ⚡ Arranque en 1 Paso
+
+### Windows (PowerShell)
+```powershell
+.\start.ps1
+```
+
+### Linux / macOS
+```bash
+chmod +x start.sh && ./start.sh
+```
+
+> El script crea `.env` desde [`.env.example`](./.env.example) si no existe, instala [`requirements.txt`](./requirements.txt) (`numpy`, `requests`) y levanta el dashboard en **`http://127.0.0.1:8050`**.  
+> *(Opcional para LLM nativo local en GPU: `ollama pull qwen3:4b`; si Ollama no está corriendo y configuras `OLLAMA_STRICT_NATIVE=false`, arranca el motor local embebido para pruebas offline).*
+
+---
+
+## 🏛️ Arquitectura y Flujo de Decisión
 
 ```mermaid
 flowchart LR
-    UI["UI React 18 + TypeScript<br/>(Iniciar / Pausar / Detener)"] -->|"HttpOnly / X-API-Key"| API["Backend Autenticado<br/>(server.py + polymarket_final_agent.py)"]
-    API -->|"Paso 1: Validar Vela Cerrada 5m"| POLY["Datos Públicos Polymarket<br/>(Gamma API + CLOB + 5m)"]
-    API -->|"Paso 2: 8 Variables + Escalador v1"| MODEL["Modelo Predictivo Laya v1.0.0<br/>(Evidencia GPU T4)"]
-    API -->|"Paso 3 y 4: Gateway Privado + JSON"| OLLAMA["Ollama Local (127.0.0.1:11434)<br/>(0% Nube / Tools Solo Lectura)"]
-    OLLAMA -->|"Paso 5: Reglas Deterministas"| RISK["Motor de Riesgo<br/>(Exposición 20%, Pérdida Diaria 5%)"]
-    RISK -->|"Paso 6: Idempotencia"| PAPER["Simulador Paper Polymarket<br/>($50,000 USDC, 0.0% Comisión)"]
-    PAPER -->|"Persistencia Transaccional"| DB[("SQLite WAL<br/>data/polymarket_agent.db")]
+    UI["FrontEnd: index.html + React/TS<br/>(Velas 5m OHLCV + WebSockets WS)"] -->|"X-API-Key / HttpOnly"| API["BackEnd & Gateway (server.py :8050)<br/>API Documentada (/api/docs)"]
+    API -->|"Paso 1: Solo Velas Cerradas"| VAL["Validador Causal 5m<br/>(Descarta vela abierta, edad <= 360s)"]
+    VAL -->|"Paso 2: 8->24D Causales"| MOD["ML/DL + PatternExplorer<br/>(MLP-Lags24 + XGB + Wilson)"]
+    MOD -->|"Pasos 3–4: Prompts v2.0.0"| CIO["Oficina Quant + Ollama Local<br/>(JSON Schema • Tools Solo Lectura)"]
+    CIO -->|"Paso 5: Veto Absoluto"| RISK["Motor de Riesgo + strategy_rules.py<br/>(Bracket/OCO • Quarter-Kelly • No Real)"]
+    RISK -->|"Paso 6: Idempotencia"| SIM["Simulador Paper ($50k / Vivo $1k)<br/>(allow_real_polymarket_orders=false)"]
+    SIM -->|"SHA-256 Encadenado"| DB[("SQLite WAL<br/>immutable_audit_log + agent_weight_audit")]
 ```
+
+Diagramas detallados de capas y secuencia completa en **[`docs/ARQUITECTURA_Y_FLUJO.md`](./docs/ARQUITECTURA_Y_FLUJO.md)**.
 
 ---
 
-## 📋 Cumplimiento Íntegro de la Rúbrica (100 / 100 Puntos)
+## 📋 Cumplimiento de la Rúbrica (100 / 100 Puntos — Nivel 4)
 
-| Criterio (Sección 16) | Implementación y Evidencia Verificable en el Repositorio | Puntos |
-| :--- | :--- | :---: |
-| **1. Integración y modelo (15 pts)** | • **Modelo y escalador versionados (`v1.0.0`):** [`checkpoints/laya_rl_weights.npz`](./checkpoints/laya_rl_weights.npz), [`checkpoints/laya_scaler_v1.json`](./checkpoints/laya_scaler_v1.json), [`checkpoints/model_contract_v1.json`](./checkpoints/model_contract_v1.json) y evidencia en GPU T4 [`checkpoints/training_evidence_t4.json`](./checkpoints/training_evidence_t4.json).<br/>• **Ollama realmente local:** [`ollama_gateway.py`](./ollama_gateway.py) ejecutándose en `127.0.0.1:11434` registrando modelo, versión, hardware y latencia (`ms`) sin inferencia en la nube.<br/>• **UI React y TypeScript funcional:** [`frontend/src/react/PolymarketAgentDashboard.tsx`](./frontend/src/react/PolymarketAgentDashboard.tsx), [`frontend/src/react/types.ts`](./frontend/src/react/types.ts) y panel React 18 montado en [`index.html`](./index.html). | **15** |
-| **2. API privada y secretos (10 pts)** | • **Autenticación y rechazo de acceso inválido:** Gateway privado (`/api/final_agent/llm_gateway`) y endpoints de control protegidos por `X-API-Key` / sesión `HttpOnly`, rechazando claves ausentes o incorrectas con `HTTP 401`.<br/>• **Secretos solo en servidor:** `.env` excluido en [`.gitignore`](./.gitignore), plantilla limpia en [`.env.example`](./.env.example), cero secretos en código React ni en variables `VITE_`. | **10** |
-| **3. Datos Polymarket y Paper (15 pts)** | • **Datos válidos y fechados:** Validación de velas cerradas de 5m (descartando la vela abierta en curso), orden de fechas y antigüedad máxima (`360s`).<br/>• **Simulador Paper:** Capital inicial de **`50,000.00 USDC`**, costo de **`0.0%`** por compra o venta, sin apalancamiento ni ventas en corto, deslizamiento documentado (`15 bps`) y precisión.<br/>• **Bloqueo de órdenes reales:** Ruta `/api/final_agent/real_order_block` y flag inmutable `allow_real_polymarket_orders=false`. | **15** |
-| **4. Ciclo del agente (15 pts)** | • **7 pasos obligatorios** en [`polymarket_final_agent.py`](./polymarket_final_agent.py): observación $\rightarrow$ indicadores y pronóstico $\rightarrow$ consulta a Ollama con `tools` de solo lectura $\rightarrow$ validación JSON (`action`, `symbol`, `candle_date`, `justification`) $\rightarrow$ riesgo determinista $\rightarrow$ ejecución Paper idempotente $\rightarrow$ UI. | **15** |
-| **5. Riesgo y control humano (10 pts)** | • **Límites deterministas** en [`config/risk_config.json`](./config/risk_config.json) (exposición máx. `20%`, pérdida diaria máx. `5%`, antigüedad máx. `360s`) que el LLM no puede modificar.<br/>• **Controles Iniciar, Pausar y Detener** efectivos; al detener se bloquean nuevas órdenes y se conserva/muestra la posición sin asumir liquidación automática. | **10** |
-| **6. Errores y persistencia (15 pts)** | • **Los 9 escenarios de error** demostrados con reintentos limitados y espera creciente (`0.2s, 0.4s, 0.8s`) en [`evidence/error_scenarios_9_export.json`](./evidence/error_scenarios_9_export.json).<br/>• **Persistencia SQLite (`data/polymarket_agent.db`)** con recuperación tras reinicio sin duplicados y $\ge 20$ ciclos `REPLAY` separados de `LIVE` en [`evidence/cycles_20_export.json`](./evidence/cycles_20_export.json). | **15** |
-| **7. Evaluación (10 pts)** | • **Comparación de las 3 estrategias** (Modelo sin LLM vs. Agente con LLM vs. Comprar y Mantener) en el mismo periodo y costos (`0.0%`) en [`evidence/strategy_comparison_export.json`](./evidence/strategy_comparison_export.json) e [`INFORME_FINAL_POLYMARKET.md`](./INFORME_FINAL_POLYMARKET.md). | **10** |
-| **8. Entrega reproducible (10 pts)** | • Documentación completa, [`.env.example`](./.env.example), informe final [`INFORME_FINAL_POLYMARKET.md`](./INFORME_FINAL_POLYMARKET.md) y suite de pruebas automatizadas [`tests/test_rubric_verification.py`](./tests/test_rubric_verification.py). | **10** |
+| # | Criterio | Peso | Evidencia Verificable en el Repositorio |
+| :-: | :--- | :-: | :--- |
+| **1** | **App: FrontEnd y BackEnd** | **20** | Separación FrontEnd ([`index.html`](./index.html), [`frontend/src/react/`](./frontend/src/react/)) / BackEnd-Gateway ([`server.py`](./server.py), [`ollama_gateway.py`](./ollama_gateway.py)) / Broker Paper ([`paper_trading_sim.py`](./paper_trading_sim.py)); gráfico de **velas cerradas 5m OHLCV + EMA9** (`#candlesOhlcvCanvas`); WebSockets con reconexión + failover; claves solo en `.env` (`.gitignore`); **bitácora inmutable con cadena SHA-256** (`immutable_audit_log` + `/api/audit/verify_chain`); arranque 1 paso (`start.ps1`/`start.sh`) y CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)). |
+| **2** | **Consideraciones financieras** | **25** | Velas cerradas OHLCV 5m; indicadores microestructurales (`Parkinson`, `Garman-Klass`, `Realized Vol`, `Stoikov Microprice`, `Weighted OBI`, `OFI 15s`); métricas completas post-costos (`Win Rate`, `Expectativa/trade`, `Profit Factor`, `Sharpe`, `Sortino`, `Calmar`, `Max Drawdown`) en [`strategy_rules.py`](./strategy_rules.py) y [`paper_trading_sim.py`](./paper_trading_sim.py); comisiones Maker/Taker + spread + slippage; **SL/TP/Max-Hold definidos antes de entrar** (`BRACKET_OCO`); **Quarter-Kelly (`<= 1/2`)**; límites deterministas + Circuit Breaker (`3` pérdidas / `-3%` DD). |
+| **3** | **Aprendizaje (ML / DL) y predicciones** | **20** | Validación temporal Walk-Forward (`60% Train / 20% Val / 20% OOS Test`) sin fuga (`no_lookahead_verified=true`) en [`model_evaluation.py`](./model_evaluation.py) y [`notebooks/modelo_validacion_y_calibracion.ipynb`](./notebooks/modelo_validacion_y_calibracion.ipynb); compara líneas base (`Majority`, `Buy & Hold`) vs **ML clásico (`Logistic Regression L2`)** vs **DL (`Laya MLP-Lags24 + XGBoost Prior`)**; calibración Platt (`Brier`, `ECE`, bins) y PnL OOS post-costos superando las líneas base (`+$749.85` DL / `+$728.80` ML vs `+$319.43` Buy & Hold). |
+| **4** | **IA como cerebro de operaciones** | **15** | Agentes con rol único (`Laya-1`, `Laya-2`, `Laya-3`, `PatternExplorer`, `Cerebro CIO`); JSON Schema estricto (impidiendo `SELL` con `0` shares); riesgo determinista con veto absoluto; timeout + backoff + abstención `HOLD`; reconstrucción completa punta a punta (`/api/audit/decision`); **pesos de agentes auditados en SQLite** (`agent_weight_audit`); **prompts versionados (`v2.0.0`)** + sanitización anti *prompt injection*. |
+| **5** | **Trading: Entry, Long y Short** | **20** | Tesis cuantitativa y reglas compartidas Backtest == Vivo en [`strategy_rules.py`](./strategy_rules.py); reglas `LONG_UP` y `SHORT_DOWN_SYNTHETIC` simétricas (justificando formalmente por qué no se usa short con margen en mercados binarios); órdenes **Bracket/OCO** con `SL`, `TP`, `MAX_HOLD_TIME` e `INVALIDATION` selladas antes de ejecutar. |
+| | **TOTAL** | **100** | **21 pruebas automatizadas en `tests/test_rubric_verification.py` + CI + 5 entregables completos** |
 
 ---
 
-## 📂 Estructura del Proyecto
+## 📦 Entregables Obligatorios
 
-```text
-Trading-bot/
-├── server.py                              # Servidor HTTP autenticado (:8050), API documentada (/api/docs) y ciclo programado
-├── polymarket_final_agent.py              # Motor del Agente Financiero (Ciclo de 7 pasos, Riesgo, Paper $50k, 9 Errores y Evaluación)
-├── ollama_gateway.py                      # Servidor/Cliente Ollama Local (127.0.0.1:11434) + Gateway Privado con X-API-Key
-├── persistence_db.py                      # Capa de persistencia transaccional SQLite WAL (data/polymarket_agent.db)
-├── rl_agent.py                            # Modelo predictivo LayaRLAgent (Actor-Critic + Calibración de Platt/Brier)
-├── agents_orchestrator.py                 # Orquestador Multi-Agente de apoyo y telemetría CLOB
-├── paper_trading_sim.py                   # Motor de microestructura CLOB en vivo
-├── config/
-│   ├── risk_config.json                   # Límites deterministas ($50,000 USDC, 0.0% comisión, 20% exp, 5% pérdida diaria, 360s edad)
-│   └── llm_config.json                    # Configuración de Ollama local, permisos de tools y contrato JSON
-├── checkpoints/
-│   ├── laya_rl_weights.npz                # Pesos versionados del modelo predictivo (v1.0.0)
-│   ├── laya_scaler_v1.json                # Escalador estándar versionado (v1.0.0)
-│   ├── model_contract_v1.json             # Contrato formal de las 8 variables de entrada y salidas
-│   └── training_evidence_t4.json          # Evidencia de entrenamiento y validación en GPU NVIDIA Tesla T4
-├── evidence/
-│   ├── cycles_20_export.json              # Exportación verificable de >=20 ciclos válidos en modo REPLAY (separados de LIVE)
-│   ├── error_scenarios_9_export.json      # Exportación verificable de los 9 escenarios de error obligatorios
-│   └── strategy_comparison_export.json    # Resultados comparativos: Modelo sin LLM vs Agente con LLM vs Comprar y Mantener
-├── tests/
-│   └── test_rubric_verification.py        # Pruebas automatizadas de los 8 criterios de la rúbrica de 100 puntos
-├── frontend/
-│   ├── package.json                       # Configuración de React 18, TypeScript, Vue 3 y Vite
-│   └── src/
-│       └── react/
-│           ├── types.ts                   # Tipos estrictos TypeScript del Agente Financiero Polymarket
-│           └── PolymarketAgentDashboard.tsx # Componente React + TypeScript del Proyecto Final
-├── index.html                             # Aplicación completa servida en http://localhost:8050 con el panel React 18 montado
-├── .env.example                           # Plantilla de variables de entorno sin secretos reales
-├── INFORME_FINAL_POLYMARKET.md            # Informe breve y análisis de valor del LLM local
-└── README.md                              # Guía de instalación, arquitectura y verificación
-```
+1. **Repositorio Git, README, `.env.example` y CI que compila:** [`README.md`](./README.md), [`.env.example`](./.env.example), [`start.ps1`](./start.ps1), [`start.sh`](./start.sh), [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
+2. **Diagrama de arquitectura y flujo de decisión:** [`docs/ARQUITECTURA_Y_FLUJO.md`](./docs/ARQUITECTURA_Y_FLUJO.md).
+3. **Informe de la estrategia (tesis, Long/Short, SL/TP, Kelly y métricas con costos):** [`docs/INFORME_ESTRATEGIA_TRADING.md`](./docs/INFORME_ESTRATEGIA_TRADING.md).
+4. **Notebook y reporte del modelo (validación temporal, línea base y calibración):** [`notebooks/modelo_validacion_y_calibracion.ipynb`](./notebooks/modelo_validacion_y_calibracion.ipynb), [`docs/REPORTE_MODELO_ML_DL.md`](./docs/REPORTE_MODELO_ML_DL.md), [`evidence/model_benchmark_report.json`](./evidence/model_benchmark_report.json).
+5. **Demo en vivo en paper (10 min) y decisión trazada punta a punta:** [`docs/DEMO_VIVO_10MIN_TRAZABILIDAD.md`](./docs/DEMO_VIVO_10MIN_TRAZABILIDAD.md), [`evidence/traced_decision_e2e.json`](./evidence/traced_decision_e2e.json), [`scripts/generate_rubric_evidence.py`](./scripts/generate_rubric_evidence.py).
 
 ---
 
-## 🚀 Instalación y Ejecución Paso a Paso
+## 🔌 Tabla Documentada de Rutas API (`GET /api/docs`)
 
-### 1. Configurar modelos y variables de entorno de Ollama (Oficina Quant Rápida)
-Descarga el modelo CIO recomendado **`qwen3:4b`** para inferencia local con **Structured Outputs (JSON Schema)** y `"think": false`:
+| Método y Ruta | Auth | Descripción |
+| :--- | :---: | :--- |
+| `GET /api/docs` | Pública | Documentación OpenAPI / tabla de rutas del servidor |
+| `GET /api/candles_ohlcv` | Pública | Velas cerradas OHLCV 5m (sin vela en curso) + órdenes para el gráfico de velas |
+| `GET /api/poly_5m_sync` | Pública | Contrato activo `btc-updown-5m`, reloj atómico UTC, Bid/Ask, OFI y `Price To Beat` |
+| `GET /api/compare` | Pública | Métricas Laya RL, libro L2, `pattern_explorer` y backtest con costos |
+| `GET /api/patterns` | Pública | Explorador causal de patrones 5m + cota inferior de Wilson + resumen SQLite |
+| `GET /api/model/benchmark` | Pública | Benchmark Walk-Forward OOS (ML clásico vs DL vs líneas base y calibración) |
+| `GET /api/audit/verify_chain` | Pública | Verificación criptográfica SHA-256 de `immutable_audit_log` y pesos de agentes |
+| `GET /api/audit/decision?id=N` | Pública | Reconstrucción completa de una decisión auditable con sus órdenes y hashes |
+| `GET /api/final_agent/status` | Sesión | Estado del agente Paper (`$50,000 USDC`), último ciclo, riesgo y decisiones LIVE |
+| `POST /api/final_agent/control` | `X-API-Key` / `HttpOnly` | Controles humanos `START`, `PAUSE`, `STOP`, `RESET`, `SET_RISK_PARAMS`, `SET_LLM_MODEL` |
+| `POST /api/final_agent/cycle` | `X-API-Key` / `HttpOnly` | Ejecuta el ciclo obligatorio de 7 pasos sobre la última vela cerrada 5m |
+| `POST /api/final_agent/llm_gateway` | `X-API-Key` | Gateway privado autenticado hacia Ollama local (rechaza claves inválidas con `HTTP 401`) |
+| `POST /api/final_agent/real_order_block` | Pública | Rechaza explícitamente órdenes reales (`REAL_ORDER_BLOCKED`) |
+
+---
+
+## ✅ Lista de Verificación Pre-Entrega (8 / 8)
+
+- [x] Las claves no aparecen en el repositorio ni en el navegador (`.env` en `.gitignore`, `.env.example` limpio, validado en `test_02` y CI)
+- [x] La app rechaza el endpoint real (`allow_real_polymarket_orders=false`, `REAL_ORDER_BLOCKED`, validado en `test_03` y CI)
+- [x] Ninguna decisión usa la vela en curso ni datos futuros (`open_candle_discarded`, `no_lookahead_verified=true`, validado en `test_03`, `test_16`, `test_22`)
+- [x] Toda operación tiene SL, TP, tiempo máximo y tamaño calculado antes de entrar (`build_bracket_order_plan` sellado en `TRADE_PLAN`, validado en `test_21`)
+- [x] Las métricas incluyen comisiones y deslizamiento (`compute_financial_metrics`, `paper_trading_sim.py`, `model_evaluation.py`, validado en `test_21`, `test_22`)
+- [x] El modelo supera a una línea base fuera de muestra (`beats_baseline_oos=true` en `model_evaluation.py --check`, validado en `test_22`)
+- [x] La IA no puede enviar órdenes ni saltar el riesgo (`DeterministicRiskEngine`, `llm_can_modify_risk_limits=false`, validado en `test_05`, `test_06`)
+- [x] Cada decisión se puede reconstruir desde la bitácora (`reconstruct_decision_trace` + cadena SHA-256 `verify_audit_chain`, validado en `test_20`)
+
+---
+
+## 🧪 Comandos de Verificación
+
 ```bash
-ollama pull qwen3:4b
-ollama pull llama3.2:3b   # Opcional como CIO alternativo
-ollama pull qwen3:1.7b    # Opcional si activas OFFICE_SCOUT_MODE=llm_scouts
-```
-
-Variables recomendadas para el demonio Ollama (optimiza residencia KV cache, concurrencia y Flash Attention):
-```powershell
-# PowerShell (Windows)
-$env:OLLAMA_MAX_LOADED_MODELS = "2"
-$env:OLLAMA_NUM_PARALLEL = "2"
-$env:OLLAMA_KEEP_ALIVE = "30m"
-$env:OLLAMA_FLASH_ATTENTION = "1"
-$env:OFFICE_SCOUT_MODE = "deterministic_fast"
-$env:OLLAMA_MODEL = "qwen3:4b"
-```
-
-```bash
-# Linux / macOS / .env
-OLLAMA_MAX_LOADED_MODELS=2
-OLLAMA_NUM_PARALLEL=2
-OLLAMA_KEEP_ALIVE=30m
-OLLAMA_FLASH_ATTENTION=1
-OFFICE_SCOUT_MODE=deterministic_fast
-OLLAMA_MODEL=qwen3:4b
-```
-
-Luego configura `.env` e instala dependencias Python:
-```bash
-cp .env.example .env
-pip install -r requirements.txt
-```
-
-### 2. Ejecutar las pruebas automatizadas de la rúbrica (100 puntos)
-```bash
+# 1. Suite completa de pruebas (21 tests: test_01 a test_22)
 python -m unittest discover -s tests -p "test_*.py" -v
-```
 
-### 3. Iniciar el servidor en `http://localhost:8050`
-```bash
-python server.py
+# 2. Benchmark Walk-Forward OOS (ML clásico vs DL vs líneas base)
+python model_evaluation.py --check
+
+# 3. Regenerar evidencia punta a punta con sellos SHA-256
+python scripts/generate_rubric_evidence.py
 ```
-- **Dashboard Principal (React 18 + TypeScript + Gráficas Polymarket 5m):** `http://localhost:8050`
-- **Documentación OpenAPI del Backend:** `http://localhost:8050/api/docs`
-- **Estado y Evidencia JSON del Agente:** `http://localhost:8050/api/final_agent/status`
