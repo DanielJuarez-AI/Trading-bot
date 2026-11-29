@@ -945,6 +945,498 @@ class TestPolymarketFinalProjectRubric(unittest.TestCase):
         probs_fw, _, _ = agent.forward_actor(X8)
         self.assertEqual(probs_fw.shape, (48, 1))
 
+    def test_17_architectural_audit_fixes_microprice_down_edge_and_locks(self):
+        """Auditoría profunda: Stoikov Microprice + OBI ponderado, edge direccional DOWN, tope cuotas 15¢–75¢ y RLock."""
+        import threading
+        import numpy as np
+        import server
+        from rl_agent import LayaRLAgent
+
+        # 1. Stoikov Microprice y Weighted OBI multi-nivel
+        bids = [{"price": 0.50, "size": 900.0}, {"price": 0.49, "size": 300.0}]
+        asks = [{"price": 0.52, "size": 100.0}, {"price": 0.53, "size": 500.0}]
+        micro = server._compute_microstructure_metrics(bids, asks)
+        self.assertAlmostEqual(micro["mid"], 0.51, places=4)
+        self.assertAlmostEqual(micro["microprice"], 0.5180, places=4)
+        self.assertGreater(micro["microprice_drift_bps"], 0.0)
+        self.assertGreater(micro["weighted_obi"], micro["imbalance"])
+
+        # 2. Edge direccional simétrico para señales DOWN y resguardo de posición DOWN abierta
+        self.engine.reset_paper_capital(clear_live_history=True)
+        n_bars = 40
+        bear_klines = []
+        base_ts = int(self.sample_klines[-1][0])
+        px = 92000.0
+        for i in range(n_bars):
+            px_next = px * 0.9975
+            vol_i = 120.0 + (i % 5) * 15.0
+            bear_klines.append([
+                base_ts + i * 300_000,
+                f"{px:.2f}",
+                f"{px * 1.001:.2f}",
+                f"{px_next * 0.999:.2f}",
+                f"{px_next:.2f}",
+                f"{vol_i:.2f}",
+                base_ts + i * 300_000 + 299_999,
+                "0", "10", f"{vol_i * 0.25:.2f}", "0", "0"
+            ])
+            px = px_next
+
+        orig_fw = self.engine.rl_agent.forward_actor
+        try:
+            self.engine.rl_agent.forward_actor = lambda X: (
+                np.full((len(X), 1), 0.90, dtype=np.float64),
+                np.zeros((len(X), 32), dtype=np.float64),
+                np.zeros((len(X), 32), dtype=np.float64),
+            )
+            fc_down = self.engine.compute_contract_features_and_forecast(
+                closed_klines=bear_klines,
+                poly_clob_prob=0.58,
+                clob_spread=0.014,
+                microprice=0.565,
+            )
+            self.assertLess(fc_down["model_forecast_prob"], 0.58)
+            self.assertEqual(fc_down["target_outcome_side"], "DOWN")
+            self.assertGreater(fc_down["directional_net_edge"], 0.015)
+            self.assertGreater(fc_down["point2_risk_confidence_pct"], 85.0)
+            self.assertTrue(fc_down["dual_85_passed"])
+
+            # Posición DOWN abierta con pronóstico bajista alineado no dispara SELL falso
+            self.engine.db.update_state(
+                cash_usdc=48000.0,
+                position_shares=4000.0,
+                position_side="DOWN",
+                avg_entry_prob=0.42,
+                last_mark_prob=0.42,
+                status="RUNNING",
+            )
+            fc_down_hold = self.engine.compute_contract_features_and_forecast(
+                closed_klines=bear_klines,
+                poly_clob_prob=0.58,
+                clob_spread=0.014,
+                microprice=0.565,
+            )
+            self.assertNotEqual(fc_down_hold["model_signal"], "SELL")
+        finally:
+            self.engine.rl_agent.forward_actor = orig_fw
+            self.engine.reset_paper_capital(clear_live_history=True)
+
+        # 3. Tope determinista de cuotas asimétricas (15¢ a 75¢)
+        self.engine.set_human_control("START")
+        veto_high = self.engine.evaluate_deterministic_risk(
+            llm_action="BUY",
+            symbol="POLY-BTC-5M",
+            candle_timestamp=1900002100,
+            mode="TEST_ODDS",
+            poly_clob_prob=0.84,
+            data_age_sec=5.0,
+            remaining_window_sec=180,
+            point1_conf_pct=92.0,
+            point2_conf_pct=91.0,
+            outcome_side="UP",
+        )
+        self.assertFalse(veto_high["approved"])
+        self.assertEqual(veto_high["risk_status"], "VETO_UNFAVORABLE_ENTRY_ODDS")
+
+        veto_low = self.engine.evaluate_deterministic_risk(
+            llm_action="BUY",
+            symbol="POLY-BTC-5M",
+            candle_timestamp=1900002150,
+            mode="TEST_ODDS",
+            poly_clob_prob=0.08,
+            data_age_sec=5.0,
+            remaining_window_sec=180,
+            point1_conf_pct=92.0,
+            point2_conf_pct=91.0,
+            outcome_side="UP",
+        )
+        self.assertFalse(veto_low["approved"])
+        self.assertEqual(veto_low["risk_status"], "VETO_UNFAVORABLE_ENTRY_ODDS")
+
+        ok_mid = self.engine.evaluate_deterministic_risk(
+            llm_action="BUY",
+            symbol="POLY-BTC-5M",
+            candle_timestamp=1900002200,
+            mode="TEST_ODDS",
+            poly_clob_prob=0.55,
+            data_age_sec=5.0,
+            remaining_window_sec=180,
+            point1_conf_pct=92.0,
+            point2_conf_pct=91.0,
+            outcome_side="UP",
+        )
+        self.assertTrue(ok_mid["approved"])
+        self.assertEqual(ok_mid["risk_status"], "APPROVED_BUY")
+
+        # 4. Concurrencia thread-safe en LayaRLAgent con RLock
+        rng = np.random.default_rng(19)
+        X8 = rng.normal(0.0, 1.0, (32, 8))
+        y = (np.arange(32) % 2 == 0).astype(np.float64)
+        pk = np.full(32, 0.0015, dtype=np.float64)
+        pr = np.linspace(0.46, 0.54, 32, dtype=np.float64)
+        rl_thread_agent = LayaRLAgent(state_dim=8, hidden_dim=32)
+        rl_thread_agent.save_checkpoint = lambda: None
+
+        thread_errors = []
+
+        def _reader_worker():
+            try:
+                for _ in range(15):
+                    p, _, _ = rl_thread_agent.forward_actor(X8)
+                    assert p.shape == (32, 1)
+                    assert np.all((p > 0.0) & (p < 1.0))
+            except Exception as exc:
+                thread_errors.append(exc)
+
+        def _trainer_worker():
+            try:
+                for _ in range(3):
+                    res = rl_thread_agent.train_realtime_step(X8, y, pk, pr, epochs_per_update=2)
+                    assert len(res["probs"]) == 32
+            except Exception as exc:
+                thread_errors.append(exc)
+
+        workers = [threading.Thread(target=_reader_worker) for _ in range(4)]
+        workers.extend(threading.Thread(target=_trainer_worker) for _ in range(2))
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join(timeout=15.0)
+        self.assertEqual(thread_errors, [])
+
+    def test_18_polymarket_clob_ofi_calculation(self):
+        """Cont-Kukanov-Stoikov Order Flow Imbalance (OFI L1) sobre el libro CLOB de Polymarket."""
+        import server
+
+        tid = "tok-ofi-test-unit"
+        with server._CLOB_OFI_LOCK:
+            server._CLOB_OFI_STATE.pop(tid, None)
+
+        try:
+            # 1. Primer snapshot inicializa referencia sin pulso OFI
+            r0, n0 = server._compute_clob_ofi(tid, best_bid=0.50, bid_size=200.0, best_ask=0.52, ask_size=200.0)
+            self.assertEqual(r0, 0.0)
+            self.assertEqual(n0, 0.0)
+
+            # 2. Subida de Bid (+liquidez compradora) y consumo/alza de Ask -> OFI fuertemente positivo
+            r1, n1 = server._compute_clob_ofi(tid, best_bid=0.51, bid_size=320.0, best_ask=0.53, ask_size=150.0)
+            self.assertGreater(r1, 0.0)
+            self.assertGreater(n1, 0.0)
+            self.assertLessEqual(n1, 1.0)
+
+            # 3. Reset y presión vendedora (caída fuerte de Ask y retiro de Bid) -> OFI negativo
+            with server._CLOB_OFI_LOCK:
+                server._CLOB_OFI_STATE.pop(tid, None)
+            server._compute_clob_ofi(tid, best_bid=0.52, bid_size=250.0, best_ask=0.54, ask_size=180.0)
+            r2, n2 = server._compute_clob_ofi(tid, best_bid=0.51, bid_size=120.0, best_ask=0.53, ask_size=360.0)
+            self.assertLess(r2, 0.0)
+            self.assertLess(n2, 0.0)
+            self.assertGreaterEqual(n2, -1.0)
+        finally:
+            with server._CLOB_OFI_LOCK:
+                server._CLOB_OFI_STATE.pop(tid, None)
+
+    def test_19_pattern_explorer_sqlite_and_cio_context(self):
+        """Explorador de Patrones: detección causal, Wilson lower-bound, persistencia SQLite y contexto CIO."""
+        import os
+        import tempfile
+        from pattern_explorer import PatternExplorer, classify_candle_pattern, evaluate_pattern_judgment, wilson_lower_bound
+        from persistence_db import PolymarketSQLitePersistence
+
+        def _mk_candle(ts, o, h, l, c, v=100.0, tb=50.0):
+            return [ts, f"{o:.2f}", f"{h:.2f}", f"{l:.2f}", f"{c:.2f}", f"{v:.2f}", ts + 299_999, "0", "10", f"{tb:.2f}", "0", "0"]
+
+        base_ts = 1700000000000
+        # 1. Rechazo de mecha superior -> WICK_REJECTION_REVERSAL con sesgo DOWN
+        wick_klines = [_mk_candle(base_ts + i * 300_000, 100000.0, 100120.0, 99920.0, 100020.0) for i in range(12)]
+        # Vela actual: rango 500, mecha superior = 400 (80% del rango)
+        wick_klines.append(_mk_candle(base_ts + 12 * 300_000, 100050.0, 100500.0, 100000.0, 100100.0, v=150.0, tb=65.0))
+        pat_wick = classify_candle_pattern(wick_klines)
+        self.assertEqual(pat_wick["pattern_code"], "WICK_REJECTION_REVERSAL")
+        self.assertEqual(pat_wick["direction_bias"], "DOWN")
+
+        # 2. Compresión previa + ruptura sólida -> VOLATILITY_SQUEEZE_BREAKOUT
+        sq_klines = [_mk_candle(base_ts + i * 300_000, 100000.0, 100200.0, 99800.0, 100040.0) for i in range(10)]
+        for j in range(4):
+            sq_klines.append(_mk_candle(base_ts + (10 + j) * 300_000, 100040.0, 100090.0, 99990.0, 100050.0))
+        # Ruptura alcista amplia (rango 900 >> median ~400) y cuerpo 700 (77.7% del rango)
+        sq_klines.append(_mk_candle(base_ts + 14 * 300_000, 100050.0, 100850.0, 99950.0, 100750.0, v=240.0, tb=170.0))
+        pat_sq = classify_candle_pattern(sq_klines)
+        self.assertEqual(pat_sq["pattern_code"], "VOLATILITY_SQUEEZE_BREAKOUT")
+        self.assertEqual(pat_sq["direction_bias"], "UP")
+
+        # 3. Validación estadística Wilson lower bound contra muestras diminutas
+        self.assertLess(wilson_lower_bound(2, 2), 0.50)
+        j_small, wr_small, w_small = evaluate_pattern_judgment("MOMENTUM_CONTINUATION", wins=2, n_samples=2)
+        self.assertEqual(j_small, "NEUTRAL")
+        self.assertEqual(wr_small, 100.0)
+        self.assertLess(w_small, 54.0)
+
+        j_fav, wr_fav, w_fav = evaluate_pattern_judgment("VOLATILITY_SQUEEZE_BREAKOUT", wins=19, n_samples=25)
+        self.assertEqual(j_fav, "FAVORABLE")
+        self.assertGreaterEqual(w_fav, 54.0)
+
+        j_trap, wr_trap, _ = evaluate_pattern_judgment("WICK_REJECTION_REVERSAL", wins=4, n_samples=20)
+        self.assertEqual(j_trap, "TRAP_AVOID")
+        self.assertLess(wr_trap, 44.0)
+
+        # 4. Persistencia SQLite real de pattern_outcomes y fusión en PatternExplorer
+        with tempfile.TemporaryDirectory() as tmpd:
+            tmp_db_path = os.path.join(tmpd, "pattern_test.db")
+            tmp_db = PolymarketSQLitePersistence(db_path=tmp_db_path, initial_capital=50000.0)
+            for idx in range(10):
+                tmp_db.record_pattern_outcome(
+                    pattern_code="VOLATILITY_SQUEEZE_BREAKOUT",
+                    direction="UP",
+                    vol_regime="HIGH_VOL",
+                    won=(idx < 8),
+                    pnl_usdc=45.0 if idx < 8 else -30.0,
+                    candle_timestamp=1900000000 + idx * 300,
+                )
+            db_summary = tmp_db.get_pattern_summary()
+            self.assertIn("VOLATILITY_SQUEEZE_BREAKOUT", db_summary)
+            self.assertEqual(db_summary["VOLATILITY_SQUEEZE_BREAKOUT"]["n"], 10)
+            self.assertEqual(db_summary["VOLATILITY_SQUEEZE_BREAKOUT"]["wins"], 8)
+            self.assertAlmostEqual(db_summary["VOLATILITY_SQUEEZE_BREAKOUT"]["win_rate_pct"], 80.0, places=1)
+
+            explorer = PatternExplorer()
+            analysis = explorer.analyze(closed_klines=sq_klines, db_stats=db_summary)
+            self.assertEqual(analysis["active_pattern"], "VOLATILITY_SQUEEZE_BREAKOUT")
+            self.assertGreaterEqual(analysis["sqlite_samples"], 10)
+            self.assertIn("top_patterns", analysis)
+
+        # 5. Inyección en run_mandatory_7step_cycle y get_full_dashboard_payload
+        self.engine.reset_paper_capital(clear_live_history=True)
+        self.engine.set_human_control("START")
+        last_close_sec = int(self.sample_klines[-2][6]) // 1000
+        report = self.engine.run_mandatory_7step_cycle(
+            raw_klines=self.sample_klines,
+            poly_clob_prob=0.52,
+            mode="TEST_PATTERN",
+            now_utc_sec=last_close_sec + 10,
+            remaining_window_sec=180,
+        )
+        self.assertTrue(report["ok"])
+        self.assertIn("pattern_explorer", report)
+        pe = report["pattern_explorer"]
+        for req_key in ("active_pattern", "pattern_label", "direction_bias", "vol_regime", "n_samples", "win_rate_pct", "wilson_lower_pct", "judgment", "summary_note", "top_patterns"):
+            self.assertIn(req_key, pe)
+
+        dash_payload = self.engine.get_full_dashboard_payload(raw_klines=self.sample_klines, poly_clob_prob=0.52)
+        self.assertIn("pattern_explorer", dash_payload)
+        self.engine.reset_paper_capital(clear_live_history=True)
+
+    def test_20_immutable_sha256_audit_chain_agent_weights_and_prompt_version(self):
+        """Rúbrica Criterios 1 y 4: bitácora inmutable SHA-256, detección de alteración, pesos auditados y prompts versionados."""
+        import json
+        import os
+        import tempfile
+        import ollama_gateway
+        from persistence_db import PolymarketSQLitePersistence
+
+        self.assertEqual(ollama_gateway.CIO_PROMPT_VERSION, "2.0.0")
+        with open(os.path.join(BASE_DIR, "config", "llm_config.json"), "r", encoding="utf-8") as f:
+            llm_cfg = json.load(f)
+        self.assertEqual(llm_cfg.get("prompt_version"), "2.0.0")
+
+        with tempfile.TemporaryDirectory() as tmpd:
+            db_path = os.path.join(tmpd, "audit_chain.db")
+            pdb = PolymarketSQLitePersistence(db_path=db_path, initial_capital=50000.0)
+            dec_id = pdb.record_decision(
+                {
+                    "cycle_num": 1,
+                    "mode": "TEST_AUDIT",
+                    "symbol": "POLY-BTC-5M",
+                    "candle_timestamp": 1900000300,
+                    "candle_iso": "2026-11-28T00:05:00Z",
+                    "data_age_sec": 5.0,
+                    "btc_close": 90000.0,
+                    "poly_clob_prob": 0.52,
+                    "model_forecast_prob": 0.61,
+                    "model_forecast_btc": 90150.0,
+                    "model_signal": "BUY",
+                    "indicators": {"taker_buy_ratio_5m": 0.62},
+                    "llm_model": "qwen3:4b",
+                    "llm_version": "ollama-native",
+                    "llm_hardware": "Local",
+                    "llm_latency_ms": 120.0,
+                    "llm_action": "BUY",
+                    "llm_justification": "Laya-1 UP y Laya-2 OPTIMAL.",
+                    "llm_raw_json": "{}",
+                    "risk_approved": True,
+                    "risk_status": "APPROVED_BUY",
+                    "risk_reason": "OK",
+                    "final_action": "BUY",
+                    "cash_after_usdc": 47500.0,
+                    "position_shares_after": 4800.0,
+                    "equity_after_usdc": 50000.0,
+                }
+            )
+            pdb.record_paper_order(
+                {
+                    "decision_id": dec_id,
+                    "mode": "TEST_AUDIT",
+                    "symbol": "POLY-BTC-5M",
+                    "candle_timestamp": 1900000300,
+                    "candle_iso": "2026-11-28T00:05:00Z",
+                    "side": "BUY",
+                    "outcome_side": "UP",
+                    "status": "EXECUTED",
+                    "requested_usdc": 2500.0,
+                    "executed_usdc": 2500.0,
+                    "exec_price_prob": 0.52,
+                    "slippage_bps": 15.0,
+                    "shares_delta": 4807.69,
+                    "fee_rate_pct": 0.0,
+                    "fee_usdc": 0.0,
+                    "realized_pnl_usdc": 0.0,
+                    "cash_after_usdc": 47500.0,
+                    "position_shares_after": 4807.69,
+                    "equity_after_usdc": 50000.0,
+                    "reason": "APPROVED_BUY",
+                }
+            )
+            pdb.record_agent_weight_audit(
+                weights={"laya_1": 0.48, "laya_2": 0.34, "pattern_explorer": 0.18},
+                accuracy={"laya_1": 0.68, "laya_2": 0.62, "pattern_explorer": 0.55},
+                sample_size=12,
+                trigger_reason="UNIT_TEST",
+            )
+
+            chain_ok = pdb.verify_audit_chain()
+            self.assertTrue(chain_ok["valid"])
+            self.assertEqual(chain_ok["total_entries"], 3)
+            self.assertEqual(len(chain_ok["head_hash"]), 64)
+
+            trace = pdb.reconstruct_decision_trace(decision_id=dec_id)
+            self.assertTrue(trace["found"])
+            self.assertEqual(len(trace["orders"]), 1)
+            self.assertGreaterEqual(len(trace["audit_entries"]), 2)
+            self.assertEqual(len(pdb.get_agent_weight_history(limit=5)), 1)
+
+            # Verificar detección criptográfica de alteración (tampering)
+            with pdb._connect() as conn:
+                conn.execute("UPDATE immutable_audit_log SET payload_json = '{\"tampered\":true}' WHERE seq = 1")
+                conn.commit()
+            chain_bad = pdb.verify_audit_chain()
+            self.assertFalse(chain_bad["valid"])
+            self.assertEqual(chain_bad["broken_seq"], 1)
+            self.assertEqual(chain_bad["reason"], "ENTRY_HASH_TAMPERED")
+
+    def test_21_shared_strategy_rules_bracket_oco_and_financial_metrics(self):
+        """Rúbrica Criterios 2 y 5: reglas compartidas Long/Short sintético, Bracket/OCO, Quarter-Kelly y métricas con costos."""
+        import numpy as np
+        from paper_trading_sim import run_paper_trading_simulation
+        from strategy_rules import (
+            build_bracket_order_plan,
+            calc_polymarket_fee_usd,
+            compute_financial_metrics,
+            compute_quarter_kelly_size,
+            evaluate_bracket_exit,
+            evaluate_entry_rules,
+        )
+
+        # 1. Reglas de entrada simétricas LONG (UP) y SHORT sintético sin margen (DOWN)
+        e_long = evaluate_entry_rules(model_prob_up=0.64, market_prob_up=0.52, clob_spread=0.010, remaining_window_sec=200)
+        self.assertTrue(e_long["allow_entry"])
+        self.assertEqual(e_long["direction"], "UP")
+        self.assertEqual(e_long["exposure_mode"], "LONG_UP")
+
+        e_short = evaluate_entry_rules(model_prob_up=0.36, market_prob_up=0.50, clob_spread=0.010, remaining_window_sec=200)
+        self.assertTrue(e_short["allow_entry"])
+        self.assertEqual(e_short["direction"], "DOWN")
+        self.assertEqual(e_short["exposure_mode"], "SHORT_DOWN_SYNTHETIC")
+
+        e_lock = evaluate_entry_rules(model_prob_up=0.64, market_prob_up=0.52, clob_spread=0.010, remaining_window_sec=40)
+        self.assertFalse(e_lock["allow_entry"])
+        self.assertIn("LAST_MINUTE_LOCKOUT", e_lock["veto_reasons"])
+
+        # 2. Kelly fraccional (<= 0.5) + plan Bracket/OCO definido ANTES de entrar
+        kelly = compute_quarter_kelly_size(bankroll_usd=1000.0, win_prob=0.65, entry_prob=0.52, kelly_mult=0.25)
+        self.assertLessEqual(kelly["kelly_multiplier"], 0.50)
+        self.assertGreater(kelly["stake_usd"], 0.0)
+
+        plan = build_bracket_order_plan(direction="DOWN", entry_prob=0.50, stake_usd=50.0, stop_loss_pct=12.0, take_profit_pct=12.0, max_hold_sec=240)
+        self.assertEqual(plan["order_type"], "BRACKET_OCO")
+        self.assertLess(plan["sl_prob"], plan["entry_prob"])
+        self.assertGreater(plan["tp_prob"], plan["entry_prob"])
+        self.assertEqual(plan["max_hold_sec"], 240)
+        self.assertIn("Invalidar", plan["invalidation_rule"])
+
+        # 3. Las 4 salidas Bracket/OCO: STOP_LOSS, TAKE_PROFIT, MAX_HOLD_TIME, INVALIDATION
+        self.assertEqual(evaluate_bracket_exit(0.50, 0.43, elapsed_sec=30)["exit_reason"], "STOP_LOSS")
+        self.assertEqual(evaluate_bracket_exit(0.50, 0.57, elapsed_sec=30)["exit_reason"], "TAKE_PROFIT")
+        self.assertEqual(evaluate_bracket_exit(0.50, 0.51, elapsed_sec=260, max_hold_sec=240)["exit_reason"], "MAX_HOLD_TIME")
+        self.assertEqual(evaluate_bracket_exit(0.50, 0.50, elapsed_sec=30, model_adverse=True)["exit_reason"], "INVALIDATION")
+
+        # 4. Costos Maker vs Taker y métricas financieras completas
+        self.assertEqual(calc_polymarket_fee_usd(100.0, 0.50, is_maker=True), 0.0)
+        self.assertGreater(calc_polymarket_fee_usd(100.0, 0.50, is_maker=False), 0.0)
+
+        fin = compute_financial_metrics([12.0, -6.0, 15.0, -5.0, 10.0], [1000.0, 1012.0, 1006.0, 1021.0, 1016.0, 1026.0], 1000.0, total_fees_usd=1.25, total_slippage_usd=0.85)
+        for k in ("win_rate_pct", "expectancy_usd", "profit_factor", "sharpe_ratio", "sortino_ratio", "calmar_ratio", "max_drawdown_pct", "total_fees_usd", "total_slippage_usd"):
+            self.assertIn(k, fin)
+        self.assertGreater(fin["expectancy_usd"], 0.0)
+
+        # 5. run_paper_trading_simulation usa strategy_rules y expone métricas con costos
+        n = len(self.sample_klines)
+        sim_out = run_paper_trading_simulation(
+            klines=self.sample_klines,
+            poly_real=np.full(n, 0.50),
+            parkinson_vol=np.linspace(0.0008, 0.0025, n),
+            laya_confidence=np.full(n, 0.72),
+            laya_model_curve=np.full(n, 0.62),
+            optimal_threshold=0.55,
+            clob_spread=0.012,
+            initial_bankroll=1000.0,
+        )
+        for k in ("expectancy_usd", "profit_factor", "sharpe_ratio", "sortino_ratio", "calmar_ratio", "total_fees_usd", "total_slippage_usd"):
+            self.assertIn(k, sim_out)
+
+    def test_22_walk_forward_model_benchmark_calibration_and_ci_deliverables(self):
+        """Rúbrica Criterio 3 y Entregables 1–5: Walk-Forward OOS sin fuga, ML vs DL vs líneas base, calibración y CI."""
+        import json
+        import os
+        from model_evaluation import run_walk_forward_benchmark
+
+        rep = run_walk_forward_benchmark()
+        self.assertTrue(rep["no_lookahead_verified"])
+        self.assertEqual(rep["split"]["scaler_fit_scope"], "TRAIN_ONLY")
+        self.assertEqual(rep["split"]["calibration_fit_scope"], "VAL_ONLY")
+        self.assertTrue(rep["summary_checks"]["beats_baseline_oos"])
+        for m_key in ("baseline_majority", "baseline_buy_and_hold", "ml_logistic_l2", "dl_laya_mlp_lags24_xgb"):
+            self.assertIn(m_key, rep["models"])
+            self.assertIn("brier_after_cal", rep["models"][m_key])
+            self.assertIn("ece_oos", rep["models"][m_key])
+            self.assertIn("trading_oos_post_costs", rep["models"][m_key])
+
+        # Verificar existencia de CI y todos los entregables obligatorios
+        required_files = [
+            ".github/workflows/ci.yml",
+            ".env.example",
+            "start.ps1",
+            "start.sh",
+            "docs/ARQUITECTURA_Y_FLUJO.md",
+            "docs/INFORME_ESTRATEGIA_TRADING.md",
+            "docs/REPORTE_MODELO_ML_DL.md",
+            "docs/DEMO_VIVO_10MIN_TRAZABILIDAD.md",
+            "notebooks/modelo_validacion_y_calibracion.ipynb",
+            "evidence/model_benchmark_report.json",
+            "evidence/traced_decision_e2e.json",
+        ]
+        for rel in required_files:
+            full_p = os.path.join(BASE_DIR, rel)
+            self.assertTrue(os.path.exists(full_p), f"Falta entregable requerido: {rel}")
+
+        with open(os.path.join(BASE_DIR, "notebooks", "modelo_validacion_y_calibracion.ipynb"), "r", encoding="utf-8") as nf:
+            nb = json.load(nf)
+        self.assertGreaterEqual(len(nb.get("cells", [])), 4)
+
+        with open(os.path.join(BASE_DIR, "evidence", "traced_decision_e2e.json"), "r", encoding="utf-8") as ef:
+            e2e = json.load(ef)
+        self.assertTrue(e2e["immutable_chain_verification"]["valid"])
+        self.assertGreaterEqual(e2e["immutable_chain_verification"]["total_entries"], 4)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
