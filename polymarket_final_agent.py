@@ -11,8 +11,10 @@ from requests.adapters import HTTPAdapter
 
 import ollama_gateway
 from ollama_gateway import PrivateOllamaGateway, load_server_env
+from pattern_explorer import PatternExplorer
 from persistence_db import PolymarketSQLitePersistence
 from rl_agent import LayaRLAgent
+from strategy_rules import STRATEGY_VERSION, build_bracket_order_plan, evaluate_bracket_exit
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_server_env()
@@ -53,6 +55,21 @@ class PolymarketFinalAgentEngine:
 
         self.symbol = str(os.environ.get("POLYMARKET_SYMBOL", "POLY-BTC-5M"))
         self.last_cycle_report: Optional[Dict[str, Any]] = None
+        self.pattern_explorer = PatternExplorer()
+        self.last_pattern_context: Optional[Dict[str, Any]] = None
+        self._open_trade_pattern: Optional[Dict[str, str]] = None
+        self._open_trade_opened_ts: Optional[int] = None
+        self._open_trade_plan: Optional[Dict[str, Any]] = None
+        self.agent_weights: Dict[str, float] = {
+            "laya_1": 0.45,
+            "laya_2": 0.35,
+            "pattern_explorer": 0.20,
+        }
+        self._agent_audit_counts: Dict[str, List[int]] = {
+            "laya_1": [0, 0],
+            "laya_2": [0, 0],
+            "pattern_explorer": [0, 0],
+        }
         self._clob_lock = threading.Lock()
         self._clob_cache: Dict[str, Any] = {"ts": 0.0, "token_id": "", "book": None}
         self.clob_ttl_sec = 1.5
@@ -224,11 +241,15 @@ class PolymarketFinalAgentEngine:
         self,
         closed_klines: List[Any],
         poly_clob_prob: float,
+        clob_spread: Optional[float] = None,
+        microprice: Optional[float] = None,
+        clob_ofi_15s: Optional[float] = None,
+        weighted_obi: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         Paso 2 del Ciclo Obligatorio:
         Calcular las 8 variables con la misma definición del entrenamiento (model_contract_v1.json),
-        aplicar el escalador versionado (laya_scaler_v1.json) y obtener el pronóstico de LayaRLAgent.
+        aplicar el escalador versionado (laya_scaler_v1.json) y obtener el pronóstico direccional de LayaRLAgent.
         """
         n = len(closed_klines)
         opens = np.array([float(k[1]) for k in closed_klines], dtype=np.float64)
@@ -249,17 +270,22 @@ class PolymarketFinalAgentEngine:
         log_ret[1:] = np.log(closes[1:] / closes[:-1])
 
         realized_vol = np.zeros(n)
+        vol_z = np.zeros(n, dtype=np.float64)
         for i in range(n):
             s_i = max(0, i - 5)
             realized_vol[i] = np.std(log_ret[s_i : i + 1]) if i > 0 else parkinson_vol[i]
+            s_v = max(0, i - 20)
+            v_win = volumes[s_v : i + 1]
+            vol_z[i] = (volumes[i] - np.mean(v_win)) / (np.std(v_win) + 1e-8) if len(v_win) > 1 else 0.0
 
-        vol_z = (volumes - np.mean(volumes)) / (np.std(volumes) + 1e-8)
         taker_ratio = taker_buy / (volumes + 1e-8)
 
-        # Serie de probabilidad implícita en Polymarket CLOB alineada a las velas cerradas
-        btc_norm = (closes - np.mean(closes)) / (np.std(closes) + 1e-8)
-        poly_series = np.clip(poly_clob_prob + (btc_norm - btc_norm[-1]) * 0.035, 0.02, 0.98)
-        poly_series[-1] = poly_clob_prob
+        # Serie causal de probabilidad implícita en Polymarket CLOB anclada en la vela actual
+        poly_series = np.empty(n, dtype=np.float64)
+        poly_series[-1] = float(poly_clob_prob)
+        for i in range(n - 2, -1, -1):
+            step_delta = float(np.clip(log_ret[i + 1] * 8.5, -0.06, 0.06))
+            poly_series[i] = float(np.clip(poly_series[i + 1] - step_delta, 0.02, 0.98))
         poly_momentum = np.zeros(n)
         poly_momentum[1:] = poly_series[1:] - poly_series[:-1]
 
@@ -284,12 +310,28 @@ class PolymarketFinalAgentEngine:
         probs, _, _ = self.rl_agent.forward_actor(X_scaled)
         latest_conf = float(probs.flatten()[-1])
 
-        # Pronóstico calibrado de probabilidad en Polymarket y precio BTC 5m
-        dir_signal = (float(taker_ratio[-1]) - 0.50) * 1.8 + np.sign(float(log_ret[-1])) * (latest_conf - 0.48)
+        # Pronóstico direccional calibrado (UP y DOWN) incorporando Stoikov Microprice + OFI + Weighted OBI
+        micro_drift = float(microprice - float(poly_clob_prob)) if microprice is not None else 0.0
+        ofi_val = float(np.clip(clob_ofi_15s, -1.0, 1.0)) if clob_ofi_15s is not None else 0.0
+        w_obi_val = float(np.clip(weighted_obi, -1.0, 1.0)) if weighted_obi is not None else 0.0
+        dir_signal = (
+            (float(taker_ratio[-1]) - 0.50) * 1.8
+            + np.sign(float(log_ret[-1])) * max(0.02, latest_conf - 0.48)
+            + micro_drift * 6.0
+            + ofi_val * 0.45
+            + w_obi_val * 0.35
+        )
         btc_std = max(12.0, float(np.std(closes[-20:])))
         forecast_btc = round(float(closes[-1] + dir_signal * btc_std * 0.55), 2)
 
-        edge_prob = (latest_conf - 0.50) * 0.14 + float(poly_momentum[-1]) * 0.35
+        dir_sign = 1.0 if dir_signal >= 0.0 else -1.0
+        edge_prob = (
+            dir_sign * max(0.0, latest_conf - 0.48) * 0.16
+            + float(poly_momentum[-1]) * 0.30
+            + micro_drift * 0.55
+            + ofi_val * 0.014
+            + w_obi_val * 0.010
+        )
         forecast_poly_prob = round(float(np.clip(poly_clob_prob + edge_prob, 0.03, 0.97)), 4)
 
         state_now = self.db.get_state()
@@ -311,17 +353,22 @@ class PolymarketFinalAgentEngine:
             take_profit_triggered = bool(floating_roi_pct >= abs(take_profit_pct))
 
         opt_th = float(self.rl_agent.optimal_threshold)
+        adverse_forecast_for_open = (
+            (forecast_poly_prob > poly_clob_prob + 0.005)
+            if pos_side_now == "DOWN"
+            else (forecast_poly_prob < poly_clob_prob - 0.005)
+        )
         if pos_shares_now > 0 and (
             stop_loss_triggered
             or take_profit_triggered
-            or forecast_poly_prob < poly_clob_prob - 0.005
+            or adverse_forecast_for_open
             or latest_conf < 0.50
         ):
             model_signal = "SELL"
-        elif forecast_poly_prob >= poly_clob_prob + 0.008 and latest_conf >= opt_th:
+        elif abs(forecast_poly_prob - float(poly_clob_prob)) >= 0.008 and latest_conf >= opt_th:
             model_signal = "BUY"
-        elif forecast_poly_prob < poly_clob_prob - 0.010 or latest_conf < 0.48:
-            model_signal = "SELL"
+        elif abs(forecast_poly_prob - float(poly_clob_prob)) < 0.004 or latest_conf < 0.48:
+            model_signal = "HOLD"
         else:
             model_signal = "HOLD"
 
@@ -339,19 +386,25 @@ class PolymarketFinalAgentEngine:
             2,
         )
 
-        # Punto 2: Confianza Determinista de Riesgo & Tamaño Kelly (exposición, pérdida diaria y edge neto CLOB)
+        # Punto 2: Confianza Determinista de Riesgo & Edge Direccional (UP/DOWN + spread + cuotas)
         max_exp_pct = float(self.risk_config.get("max_exposure_pct", 20.0))
         max_loss_usdc = float(self.risk_config.get("max_daily_loss_usdc", 2500.0))
+        max_entry_prob = float(self.risk_config.get("max_entry_prob", 0.75))
+        min_entry_prob = float(self.risk_config.get("min_entry_prob", 0.15))
         cur_exp_pct = float(state_now.get("exposure_pct", 0.0))
         cur_daily_pnl = float(state_now.get("daily_pnl_usdc", 0.0))
 
         exp_margin = max(0.0, 1.0 - (cur_exp_pct / max(1.0, max_exp_pct)))
         loss_margin = max(0.0, 1.0 - (abs(min(0.0, cur_daily_pnl)) / max(1.0, max_loss_usdc)))
         slip_prob = float(self.risk_config.get("slippage_assumption_bps", 15.0)) / 10000.0
-        net_edge = (forecast_poly_prob - float(poly_clob_prob)) - slip_prob
+        spread_cost_prob = max(0.0, (float(clob_spread) - 0.020) * 0.35) if clob_spread is not None else 0.0
+        target_side_pred = "UP" if forecast_poly_prob >= float(poly_clob_prob) else "DOWN"
+        target_entry_prob = float(poly_clob_prob) if target_side_pred == "UP" else (1.0 - float(poly_clob_prob))
+        odds_allowed = (min_entry_prob <= target_entry_prob <= max_entry_prob)
+        net_edge = abs(forecast_poly_prob - float(poly_clob_prob)) - slip_prob - spread_cost_prob
 
-        if net_edge <= 0.0:
-            edge_pts = max(0.0, 12.0 + net_edge * 600.0)
+        if net_edge <= 0.0 or not odds_allowed:
+            edge_pts = max(0.0, 12.0 + min(0.0, net_edge) * 600.0)
             point2_risk_confidence_pct = round(
                 float(np.clip(25.0 * exp_margin + 25.0 * loss_margin + edge_pts, 0.0, 62.0)),
                 2,
@@ -388,6 +441,8 @@ class PolymarketFinalAgentEngine:
             "model_forecast_prob": forecast_poly_prob,
             "model_forecast_btc": forecast_btc,
             "model_signal": model_signal,
+            "target_outcome_side": target_side_pred,
+            "directional_net_edge": round(net_edge, 4),
             "point1_model_confidence_pct": point1_model_confidence_pct,
             "point2_risk_confidence_pct": point2_risk_confidence_pct,
             "dual_85_passed": dual_85_passed,
@@ -418,6 +473,8 @@ class PolymarketFinalAgentEngine:
         remaining_window_sec: Optional[int] = None,
         point1_conf_pct: Optional[float] = None,
         point2_conf_pct: Optional[float] = None,
+        outcome_side: str = "UP",
+        is_outcome_mark_prob: bool = False,
     ) -> Dict[str, Any]:
         """
         Paso 5 del Ciclo Obligatorio:
@@ -582,6 +639,29 @@ class PolymarketFinalAgentEngine:
                     "dual_85_passed": False,
                 }
 
+            eff_outcome_side = str(outcome_side or "UP").upper()
+            entry_side_prob = (
+                float(poly_clob_prob)
+                if is_outcome_mark_prob
+                else ((1.0 - float(poly_clob_prob)) if eff_outcome_side == "DOWN" else float(poly_clob_prob))
+            )
+            min_entry_prob = float(self.risk_config.get("min_entry_prob", 0.15))
+            max_entry_prob = float(self.risk_config.get("max_entry_prob", 0.75))
+            if entry_side_prob > max_entry_prob or entry_side_prob < min_entry_prob:
+                msg = (
+                    f"Veto cuota asimétrica desfavorable ({entry_side_prob*100:.1f}¢ fuera del rango "
+                    f"{min_entry_prob*100:.0f}¢–{max_entry_prob*100:.0f}¢ para {eff_outcome_side})."
+                )
+                return {
+                    "approved": False,
+                    "risk_status": "VETO_UNFAVORABLE_ENTRY_ODDS",
+                    "reason": msg,
+                    "final_action": "HOLD",
+                    "order_usdc": 0.0,
+                    "last_minute_locked": last_minute_locked,
+                    "dual_85_passed": dual_85_passed,
+                }
+
             if default_order_usdc > cash_usdc or cash_usdc < min_order_usdc:
                 msg = (
                     f"Saldo insuficiente para orden BUY de ${default_order_usdc:,.2f} USDC "
@@ -605,7 +685,13 @@ class PolymarketFinalAgentEngine:
                     "dual_85_passed": dual_85_passed,
                 }
 
-            current_pos_val = pos_shares * poly_clob_prob
+            pos_side_state = str(state.get("position_side", "UP")).upper()
+            open_mark_prob = (
+                float(poly_clob_prob)
+                if is_outcome_mark_prob
+                else ((1.0 - float(poly_clob_prob)) if pos_side_state == "DOWN" else float(poly_clob_prob))
+            )
+            current_pos_val = pos_shares * open_mark_prob
             projected_pos_val = current_pos_val + default_order_usdc
             projected_exposure_pct = (projected_pos_val / max(1.0, total_equity)) * 100.0
             if projected_exposure_pct > max_exposure_pct:
@@ -661,12 +747,18 @@ class PolymarketFinalAgentEngine:
                     "order_usdc": 0.0,
                 }
 
+            pos_side_state = str(state.get("position_side", "UP")).upper()
+            sell_mark_prob = (
+                float(poly_clob_prob)
+                if is_outcome_mark_prob
+                else ((1.0 - float(poly_clob_prob)) if pos_side_state == "DOWN" else float(poly_clob_prob))
+            )
             return {
                 "approved": True,
                 "risk_status": "APPROVED_SELL",
                 "reason": f"Venta aprobada de {pos_shares:.2f} shares existentes en Polymarket Paper CLOB (0.0% comisión).",
                 "final_action": "SELL",
-                "order_usdc": round(pos_shares * poly_clob_prob, 2),
+                "order_usdc": round(pos_shares * sell_mark_prob, 2),
             }
 
         return {
@@ -807,6 +899,16 @@ class PolymarketFinalAgentEngine:
                 "shares": shares_bought,
                 "exec_price": exec_price,
             }
+            if self._open_trade_pattern is None:
+                pat_now = self.last_pattern_context or {}
+                self._open_trade_pattern = {
+                    "pattern_code": str(pat_now.get("active_pattern", "NORMAL_TREND")),
+                    "direction": buy_side,
+                    "vol_regime": str(pat_now.get("vol_regime", "NORMAL_VOL")),
+                    "pattern_bias": str(pat_now.get("direction_bias", "NEUTRAL")),
+                }
+            if self._open_trade_opened_ts is None:
+                self._open_trade_opened_ts = int(candle_timestamp)
 
         elif approved and final_action == "SELL" and pos_shares > 0:
             sell_side = position_side if position_side in ("UP", "DOWN") else clean_side
@@ -858,9 +960,56 @@ class PolymarketFinalAgentEngine:
                 "shares": shares_sold,
                 "exec_price": exec_price,
             }
+            open_pat = self._open_trade_pattern or {
+                "pattern_code": str((self.last_pattern_context or {}).get("active_pattern", "NORMAL_TREND")),
+                "direction": sell_side,
+                "vol_regime": str((self.last_pattern_context or {}).get("vol_regime", "NORMAL_VOL")),
+            }
+            self.db.record_pattern_outcome(
+                pattern_code=open_pat["pattern_code"],
+                direction=open_pat["direction"],
+                vol_regime=open_pat["vol_regime"],
+                won=bool(trade_pnl > 0),
+                pnl_usdc=trade_pnl,
+                candle_timestamp=candle_timestamp,
+                details={"order_id": order_id, "mode": mode, "shares": shares_sold},
+            )
+            # Auditoría de pesos de agentes contra desempeño real (multiplicative weights)
+            won_trade = bool(trade_pnl > 0)
+            pat_aligned = open_pat.get("pattern_bias", "NEUTRAL") == open_pat["direction"]
+            agent_hits = {
+                "laya_1": 1 if won_trade else 0,
+                "laya_2": 1 if won_trade else 0,
+                "pattern_explorer": (1 if won_trade else 0) if pat_aligned else (0 if won_trade else 1),
+            }
+            acc_map: Dict[str, float] = {}
+            raw_w: Dict[str, float] = {}
+            for k_ag, hit_v in agent_hits.items():
+                self._agent_audit_counts[k_ag][0] += 1
+                self._agent_audit_counts[k_ag][1] += hit_v
+                n_a, w_a = self._agent_audit_counts[k_ag]
+                acc_a = w_a / max(1, n_a)
+                acc_map[k_ag] = round(acc_a, 4)
+                raw_w[k_ag] = float(
+                    np.clip(self.agent_weights[k_ag] * math.exp(0.15 * (acc_a - 0.5)), 0.15, 0.65)
+                )
+            sum_rw = sum(raw_w.values()) or 1.0
+            self.agent_weights = {k: round(v / sum_rw, 4) for k, v in raw_w.items()}
+            self.db.record_agent_weight_audit(
+                weights=self.agent_weights,
+                accuracy=acc_map,
+                sample_size=self._agent_audit_counts["laya_1"][0],
+                trigger_reason=f"PAPER_SELL_ORDER_{order_id}",
+            )
+            self._open_trade_pattern = None
+            self._open_trade_opened_ts = None
+            self._open_trade_plan = None
 
         if pos_shares <= 0.0:
             position_side = "FLAT"
+            self._open_trade_pattern = None
+            self._open_trade_opened_ts = None
+            self._open_trade_plan = None
         pos_val = round(pos_shares * mark_prob, 2)
         total_equity = round(cash_usdc + pos_val, 2)
         if total_equity > peak_equity:
@@ -973,17 +1122,34 @@ class PolymarketFinalAgentEngine:
                 else raw_spread * 100.0
             )
             imbalance = float(book_metrics.get("imbalance", 0.0))
+            weighted_obi = float(book_metrics.get("weighted_obi", imbalance))
             depth_usd = float(book_metrics.get("depth_usd", 1850.0))
             raw_mid = book_metrics.get("mid")
             mid_val = float(raw_mid) if raw_mid is not None else safe_mid
+            micro_val = book_metrics.get("microprice")
+            if micro_val is None:
+                bids_arr = book_metrics.get("bids") or []
+                asks_arr = book_metrics.get("asks") or []
+                if bids_arr and asks_arr:
+                    b0p, b0s = float(bids_arr[0]["price"]), float(bids_arr[0]["size"])
+                    a0p, a0s = float(asks_arr[0]["price"]), float(asks_arr[0]["size"])
+                    micro_val = (a0s * b0p + b0s * a0p) / (b0s + a0s + 1e-8) if (b0s + a0s) > 0 else mid_val
+                else:
+                    micro_val = mid_val
             slip_bps = cls._estimate_l2_slippage_bps(
                 book_metrics, mid_prob=mid_val, order_usdc=order_usdc, default_bps=default_bps
             )
             return {
                 "mid": round(float(np.clip(mid_val, 0.01, 0.99)), 4),
+                "microprice": round(float(np.clip(float(micro_val), 0.01, 0.99)), 4),
                 "spread": round(max(0.001, raw_spread), 4),
                 "spread_pct": round(max(0.05, spread_pct), 3),
                 "imbalance": round(float(np.clip(imbalance, -1.0, 1.0)), 4),
+                "weighted_obi": round(float(np.clip(weighted_obi, -1.0, 1.0)), 4),
+                "clob_ofi_15s": round(
+                    float(np.clip(float(book_metrics.get("clob_ofi_15s", book_metrics.get("ofi_norm", 0.0))), -1.0, 1.0)),
+                    4,
+                ),
                 "depth_usd": round(max(0.0, depth_usd), 2),
                 "estimated_slippage_bps": slip_bps,
                 "source": "clob_l2_live",
@@ -1136,12 +1302,7 @@ class PolymarketFinalAgentEngine:
             if self.last_cycle_report and self.last_cycle_report.get("candle_timestamp") == candle_ts:
                 return self.last_cycle_report
 
-        # Paso 2: Calcular variables con la definición de entrenamiento y obtener pronóstico
-        step2_forecast = self.compute_contract_features_and_forecast(
-            closed_klines=closed_klines,
-            poly_clob_prob=clean_poly_prob,
-        )
-
+        # Paso 2: Resolver telemetría CLOB L2 (con Stoikov Microprice) y calcular pronóstico
         current_state = self.db.get_state()
         stake_pct = float(self.risk_config.get("stake_capital_pct", 5.0))
         default_req_usdc = float(
@@ -1155,7 +1316,40 @@ class PolymarketFinalAgentEngine:
             token_id=token_id,
             order_usdc=default_req_usdc,
         )
-        target_outcome_side = "UP" if step2_forecast["model_forecast_prob"] >= clean_poly_prob else "DOWN"
+        step2_forecast = self.compute_contract_features_and_forecast(
+            closed_klines=closed_klines,
+            poly_clob_prob=clean_poly_prob,
+            clob_spread=clob_l2.get("spread"),
+            microprice=clob_l2.get("microprice"),
+            clob_ofi_15s=clob_l2.get("clob_ofi_15s"),
+            weighted_obi=clob_l2.get("weighted_obi"),
+        )
+        pattern_ctx = self.pattern_explorer.analyze(
+            closed_klines=closed_klines,
+            clob_l2=clob_l2,
+            db_stats=self.db.get_pattern_summary(),
+        )
+        self.last_pattern_context = pattern_ctx
+        if (
+            pattern_ctx.get("judgment") == "TRAP_AVOID"
+            and int(pattern_ctx.get("n_samples", 0)) >= 10
+            and float(pattern_ctx.get("wilson_lower_pct", 50.0)) < 42.0
+        ):
+            step2_forecast["point2_risk_confidence_pct"] = min(
+                float(step2_forecast["point2_risk_confidence_pct"]),
+                78.0,
+            )
+            min_p1_req = float(self.risk_config.get("min_model_confidence_pct", 85.0))
+            min_p2_req = float(self.risk_config.get("min_risk_confidence_pct", 85.0))
+            step2_forecast["dual_85_passed"] = bool(
+                float(step2_forecast["point1_model_confidence_pct"]) > min_p1_req
+                and float(step2_forecast["point2_risk_confidence_pct"]) > min_p2_req
+            )
+
+        target_outcome_side = str(
+            step2_forecast.get("target_outcome_side")
+            or ("UP" if step2_forecast["model_forecast_prob"] >= clean_poly_prob else "DOWN")
+        ).upper()
         cur_pos_side = str(current_state.get("position_side", "FLAT")).upper()
 
         # Paso 3 y 4: Consultar Ollama Local por Gateway Privado (Oficina Quant: Scouts Laya + Cerebro CIO) y validar JSON
@@ -1182,6 +1376,17 @@ class PolymarketFinalAgentEngine:
             "position_side": cur_pos_side,
             "clob_l2": clob_l2,
             "indicators": step2_forecast["indicators"],
+            "pattern_context": {
+                "active_pattern": pattern_ctx["active_pattern"],
+                "pattern_label": pattern_ctx["pattern_label"],
+                "direction_bias": pattern_ctx["direction_bias"],
+                "vol_regime": pattern_ctx["vol_regime"],
+                "n_samples": pattern_ctx["n_samples"],
+                "win_rate_pct": pattern_ctx["win_rate_pct"],
+                "wilson_lower_pct": pattern_ctx["wilson_lower_pct"],
+                "judgment": pattern_ctx["judgment"],
+                "summary_note": pattern_ctx["summary_note"],
+            },
             "position_shares": current_state["position_shares"],
             "avg_entry_prob": current_state["avg_entry_prob"],
             "cash_usdc": current_state["cash_usdc"],
@@ -1213,22 +1418,43 @@ class PolymarketFinalAgentEngine:
         )
         stop_loss_pct = float(self.risk_config.get("stop_loss_per_trade_pct", 12.0))
         take_profit_pct = float(self.risk_config.get("take_profit_per_trade_pct", 12.0))
+        max_hold_sec_cfg = int(self.risk_config.get("max_hold_sec", 900))
         open_roi_pct = 0.0
         stop_loss_hit = False
         take_profit_hit = False
+        max_hold_hit = False
         if pos_shares_open > 0 and avg_entry_open > 0.0:
-            open_roi_pct = ((mark_prob_for_eval - avg_entry_open) / max(0.01, avg_entry_open)) * 100.0
-            stop_loss_hit = bool(open_roi_pct <= -abs(stop_loss_pct))
-            take_profit_hit = bool(open_roi_pct >= abs(take_profit_pct))
+            elapsed_hold_sec = (
+                max(0, int(candle_ts) - int(self._open_trade_opened_ts))
+                if self._open_trade_opened_ts is not None
+                else 0
+            )
+            exit_check = evaluate_bracket_exit(
+                entry_prob=avg_entry_open,
+                current_mark_prob=mark_prob_for_eval,
+                elapsed_sec=elapsed_hold_sec,
+                model_adverse=(step2_forecast.get("model_signal") == "SELL"),
+                stop_loss_pct=stop_loss_pct,
+                take_profit_pct=take_profit_pct,
+                max_hold_sec=max_hold_sec_cfg,
+            )
+            open_roi_pct = float(exit_check["roi_pct"])
+            stop_loss_hit = exit_check["exit_reason"] == "STOP_LOSS"
+            take_profit_hit = exit_check["exit_reason"] == "TAKE_PROFIT"
+            max_hold_hit = exit_check["exit_reason"] == "MAX_HOLD_TIME"
 
         if pos_shares_open > 0 and (
             stop_loss_hit
             or take_profit_hit
+            or max_hold_hit
             or step2_forecast.get("model_signal") == "SELL"
         ):
             effective_action = "SELL"
-        elif llm_action == "HOLD" and step2_forecast.get("dual_85_passed") and not window_timing["last_minute_locked"] and pos_shares_open == 0:
-            effective_action = "BUY"
+        elif pos_shares_open <= 0 and llm_action in ("HOLD", "SELL"):
+            if step2_forecast.get("dual_85_passed") and not window_timing["last_minute_locked"]:
+                effective_action = "BUY"
+            elif llm_action == "SELL":
+                effective_action = "HOLD"
 
         risk_eval = self.evaluate_deterministic_risk(
             llm_action=effective_action,
@@ -1241,6 +1467,8 @@ class PolymarketFinalAgentEngine:
             remaining_window_sec=effective_rem_sec,
             point1_conf_pct=step2_forecast["point1_model_confidence_pct"],
             point2_conf_pct=step2_forecast["point2_risk_confidence_pct"],
+            outcome_side=open_side_for_eval,
+            is_outcome_mark_prob=True,
         )
         risk_eval["stop_loss_triggered"] = stop_loss_hit
         risk_eval["take_profit_triggered"] = take_profit_hit
@@ -1301,6 +1529,24 @@ class PolymarketFinalAgentEngine:
             }
         )
 
+        # Plan de orden Bracket/OCO definido ANTES de ejecutar (SL, TP, tiempo máximo e invalidación)
+        planned_size_usdc = float(risk_eval.get("order_usdc", 0.0)) or default_req_usdc
+        trade_plan: Optional[Dict[str, Any]] = None
+        if risk_eval.get("approved") and risk_eval.get("final_action") == "BUY":
+            trade_plan = build_bracket_order_plan(
+                direction=target_outcome_side,
+                entry_prob=mark_prob_for_eval,
+                stake_usd=planned_size_usdc,
+                stop_loss_pct=stop_loss_pct,
+                take_profit_pct=take_profit_pct,
+                max_hold_sec=max_hold_sec_cfg,
+                is_maker=True,
+                slippage_bps=clob_l2["estimated_slippage_bps"],
+                fee_rate_override=float(self.risk_config.get("fee_rate_pct", 0.0)) / 100.0,
+            )
+            self._open_trade_plan = trade_plan
+            self.db.append_immutable_audit("TRADE_PLAN", decision_id, trade_plan)
+
         exec_out = self.execute_in_paper_simulator(
             decision_id=decision_id,
             mode=mode,
@@ -1347,6 +1593,8 @@ class PolymarketFinalAgentEngine:
             "llm": {
                 "model": llm_res["model"],
                 "version": llm_res["version"],
+                "prompt_version": llm_res.get("prompt_version", "2.0.0"),
+                "prompt_policy_id": llm_res.get("prompt_policy_id", "laya-cio-json-strict-v2"),
                 "hardware": llm_res["hardware"],
                 "latency_ms": llm_res["latency_ms"],
                 "cloud_inference": False,
@@ -1356,6 +1604,10 @@ class PolymarketFinalAgentEngine:
                 "office_desk": llm_res.get("office_desk", {}),
             },
             "risk": risk_eval,
+            "trade_plan": trade_plan,
+            "strategy_version": STRATEGY_VERSION,
+            "agent_weights": dict(self.agent_weights),
+            "pattern_explorer": pattern_ctx,
             "window_timing": window_timing,
             "state": new_state,
             "steps_verified": [
@@ -1628,4 +1880,13 @@ class PolymarketFinalAgentEngine:
             "recent_decisions_live": self.db.get_recent_decisions(mode="LIVE", limit=15),
             "recent_paper_orders": self.db.get_recent_orders(limit=20),
             "portfolio_snapshots": self.db.get_snapshots(limit=40),
+            "pattern_explorer": (
+                self.last_pattern_context
+                if isinstance(self.last_pattern_context, dict)
+                else self.pattern_explorer.analyze(
+                    closed_klines=raw_klines[:-1] if len(raw_klines) > 1 else raw_klines,
+                    clob_l2=book_metrics,
+                    db_stats=self.db.get_pattern_summary(),
+                )
+            ),
         }

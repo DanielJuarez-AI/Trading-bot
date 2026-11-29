@@ -191,13 +191,16 @@ class RiskManagerAgent:
         point1_conf_pct = float(trainer_report.get("point1_model_confidence_pct", conf * 100.0))
         opt_thresh = trainer_report["optimal_threshold"]
 
-        raw_edge = laya_model_prob - poly_real_prob
-        effective_spread = min(0.035, (scout_report["clob_spread_pct"] / 100.0) * 0.25)
+        target_side = "UP" if laya_model_prob >= poly_real_prob else "DOWN"
+        target_entry_prob = poly_real_prob if target_side == "UP" else (1.0 - poly_real_prob)
+        odds_out_of_bounds = (target_entry_prob > 0.75) or (target_entry_prob < 0.15)
+        raw_edge = abs(laya_model_prob - poly_real_prob)
+        effective_spread = min(0.035, (scout_report["clob_spread_pct"] / 100.0) * 0.30)
         net_edge = raw_edge - effective_spread
         liquidity_score = float(scout_report.get("liquidity_score", 80.0))
 
         # Punto 2: Confianza determinista de riesgo y Kelly fraccional (0-100%)
-        if net_edge <= 0.001 or calib < 0.72:
+        if net_edge <= 0.001 or calib < 0.72 or odds_out_of_bounds:
             point2_risk_conf_pct = round(
                 float(np.clip(35.0 + (liquidity_score / 100.0) * 20.0 + max(-0.02, net_edge) * 200.0, 0.0, 62.0)),
                 2,
@@ -217,9 +220,14 @@ class RiskManagerAgent:
         if last_minute_locked:
             veto_applied = True
             veto_reason = "BLOQUEO ÚLTIMO MINUTO (<60s): Apuestas deshabilitadas hasta el siguiente periodo 5m"
+        elif odds_out_of_bounds:
+            veto_applied = True
+            veto_reason = (
+                f"VETO: Cuota de entrada {target_side} ({target_entry_prob*100:.1f}¢) fuera de rango óptimo (15¢–75¢)"
+            )
         elif net_edge <= 0.001:
             veto_applied = True
-            veto_reason = f"VETO: Edge bruto (+{raw_edge*100:.2f}%) no supera costo de spread"
+            veto_reason = f"VETO: Edge direccional ({raw_edge*100:.2f}%) no supera costo de spread"
         elif calib < 0.72:
             veto_applied = True
             veto_reason = f"VETO: Fiabilidad Brier ({calib*100:.1f}%) por debajo del mínimo (72%)"
@@ -241,10 +249,11 @@ class RiskManagerAgent:
             and raw_bool
         )
 
-        # Cálculo de Criterio de Kelly Fraccional (0.25x Kelly por seguridad en velas de 5m)
+        # Cálculo de Criterio de Kelly Fraccional ajustado por costo de salida de medio-spread (0.25x)
         if approved_boolean:
-            b_odds = max(0.25, (1.0 - poly_real_prob) / max(0.05, poly_real_prob))
-            p_win = min(0.92, max(0.51, conf))
+            b_odds = max(0.25, (1.0 - target_entry_prob) / max(0.05, target_entry_prob))
+            half_spread_exit = min(0.03, (scout_report["clob_spread_pct"] / 100.0) * 0.5)
+            p_win = min(0.92, max(0.50, conf - half_spread_exit))
             q_lose = 1.0 - p_win
             kelly_raw = max(0.0, (p_win * b_odds - q_lose) / b_odds)
             kelly_fraction = min(0.08, kelly_raw * 0.25)  # Máximo 8% de la banca por vela de 5m

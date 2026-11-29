@@ -2,7 +2,7 @@
   "bankroll_usd": 1000.0,
   "cumulative_pnl_usd": 0.0,
   "executed_trades": 0,
-  "vetoed_trades": 10,
+  "vetoed_trades": 0,
   "winning_trades": 0,
-  "last_processed_ts": 1795724700
+  "last_processed_ts": 0
 }

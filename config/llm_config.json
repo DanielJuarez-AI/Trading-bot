@@ -1,5 +1,5 @@
 {
-  "version": "1.8.0",
+  "version": "2.0.0",
   "provider": "Ollama Local (Native Daemon) / External API Switch",
   "provider_mode": "local",
   "supported_provider_modes": [
@@ -10,6 +10,9 @@
   "model_name": "qwen3:4b",
   "api_model_name": "qwen3:14b",
   "model_version": "ollama-native-structured",
+  "prompt_version": "2.0.0",
+  "scout_prompt_version": "2.0.0",
+  "prompt_policy_id": "laya-cio-json-strict-v2",
   "supported_cio_models": [
     "qwen3:4b",
     "llama3.2:3b",

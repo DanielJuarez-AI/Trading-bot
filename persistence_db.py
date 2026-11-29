@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 import sqlite3
@@ -161,6 +162,40 @@ class PolymarketSQLitePersistence:
                     backoff_schedule TEXT NOT NULL DEFAULT '',
                     agent_action_taken TEXT NOT NULL,
                     details_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS pattern_outcomes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    pattern_code TEXT NOT NULL,
+                    direction TEXT NOT NULL,
+                    vol_regime TEXT NOT NULL DEFAULT 'NORMAL_VOL',
+                    won INTEGER NOT NULL,
+                    pnl_usdc REAL NOT NULL DEFAULT 0.0,
+                    candle_timestamp INTEGER NOT NULL,
+                    details_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_pattern_outcomes_code
+                    ON pattern_outcomes(pattern_code, direction);
+
+                CREATE TABLE IF NOT EXISTS immutable_audit_log (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_type TEXT NOT NULL,
+                    ref_id INTEGER NOT NULL DEFAULT 0,
+                    payload_json TEXT NOT NULL,
+                    prev_hash TEXT NOT NULL,
+                    entry_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_weight_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    weights_json TEXT NOT NULL,
+                    accuracy_json TEXT NOT NULL,
+                    sample_size INTEGER NOT NULL DEFAULT 0,
+                    trigger_reason TEXT NOT NULL DEFAULT 'PERIODIC_AUDIT',
                     created_at TEXT NOT NULL
                 );
                 """
@@ -331,8 +366,28 @@ class PolymarketSQLitePersistence:
                     now_iso,
                 ),
             )
+            dec_id = int(cur.lastrowid)
+            self._append_immutable_audit_tx(
+                conn,
+                event_type="DECISION",
+                ref_id=dec_id,
+                payload={
+                    "cycle_num": int(payload["cycle_num"]),
+                    "mode": str(payload["mode"]),
+                    "symbol": str(payload["symbol"]),
+                    "candle_iso": str(payload["candle_iso"]),
+                    "btc_close": float(payload["btc_close"]),
+                    "poly_clob_prob": float(payload["poly_clob_prob"]),
+                    "model_forecast_prob": float(payload["model_forecast_prob"]),
+                    "llm_action": str(payload["llm_action"]),
+                    "final_action": str(payload["final_action"]),
+                    "risk_status": str(payload["risk_status"]),
+                    "risk_approved": bool(payload.get("risk_approved")),
+                },
+                now_iso=now_iso,
+            )
             conn.commit()
-            return int(cur.lastrowid)
+            return dec_id
 
     def record_paper_order(self, payload: Dict[str, Any]) -> int:
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -371,8 +426,26 @@ class PolymarketSQLitePersistence:
                     now_iso,
                 ),
             )
+            ord_id = int(cur.lastrowid)
+            self._append_immutable_audit_tx(
+                conn,
+                event_type="PAPER_ORDER",
+                ref_id=ord_id,
+                payload={
+                    "decision_id": payload.get("decision_id"),
+                    "mode": str(payload["mode"]),
+                    "side": str(payload["side"]),
+                    "outcome_side": str(payload.get("outcome_side", "UP")),
+                    "status": str(payload["status"]),
+                    "executed_usdc": float(payload["executed_usdc"]),
+                    "exec_price_prob": float(payload["exec_price_prob"]),
+                    "shares_delta": float(payload["shares_delta"]),
+                    "realized_pnl_usdc": float(payload.get("realized_pnl_usdc", 0.0)),
+                },
+                now_iso=now_iso,
+            )
             conn.commit()
-            return int(cur.lastrowid)
+            return ord_id
 
     def record_snapshot(
         self,
@@ -558,3 +631,296 @@ class PolymarketSQLitePersistence:
             conn.commit()
             self._state_cache = None
         return self.get_state()
+
+    def record_pattern_outcome(
+        self,
+        pattern_code: str,
+        direction: str,
+        vol_regime: str,
+        won: bool,
+        pnl_usdc: float,
+        candle_timestamp: int,
+        details: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        """Registra en SQLite el resultado real de una operación cerrada bajo un patrón estructural."""
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        clean_code = str(pattern_code or "NORMAL_TREND").strip().upper()[:64]
+        clean_dir = str(direction or "NEUTRAL").strip().upper()[:16]
+        clean_vol = str(vol_regime or "NORMAL_VOL").strip().upper()[:24]
+        won_int = 1 if bool(won) else 0
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO pattern_outcomes (
+                    pattern_code, direction, vol_regime, won, pnl_usdc,
+                    candle_timestamp, details_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    clean_code,
+                    clean_dir,
+                    clean_vol,
+                    won_int,
+                    float(round(pnl_usdc, 4)),
+                    int(candle_timestamp),
+                    json.dumps(details or {}, ensure_ascii=False),
+                    now_iso,
+                ),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+
+    def get_pattern_summary(self, limit_recent: int = 300) -> Dict[str, Dict[str, Any]]:
+        """Devuelve estadísticas agregadas por pattern_code desde las operaciones reales guardadas."""
+        summary: Dict[str, Dict[str, Any]] = {}
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    pattern_code,
+                    COUNT(*) AS n,
+                    COALESCE(SUM(won), 0) AS wins,
+                    COALESCE(SUM(pnl_usdc), 0.0) AS total_pnl_usdc
+                FROM (
+                    SELECT pattern_code, won, pnl_usdc
+                    FROM pattern_outcomes
+                    ORDER BY id DESC
+                    LIMIT ?
+                )
+                GROUP BY pattern_code
+                """,
+                (max(1, int(limit_recent)),),
+            ).fetchall()
+            for r in rows:
+                n_val = int(r["n"] or 0)
+                w_val = int(r["wins"] or 0)
+                l_val = max(0, n_val - w_val)
+                summary[str(r["pattern_code"])] = {
+                    "n": n_val,
+                    "wins": w_val,
+                    "losses": l_val,
+                    "win_rate_pct": round((w_val / n_val) * 100.0, 1) if n_val > 0 else 50.0,
+                    "total_pnl_usdc": round(float(r["total_pnl_usdc"] or 0.0), 2),
+                }
+        return summary
+
+    @staticmethod
+    def _compute_audit_hash(
+        prev_hash: str,
+        event_type: str,
+        ref_id: int,
+        canonical_payload: str,
+        created_at: str,
+    ) -> str:
+        raw = f"{prev_hash}|{event_type}|{int(ref_id)}|{canonical_payload}|{created_at}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def _append_immutable_audit_tx(
+        self,
+        conn: sqlite3.Connection,
+        event_type: str,
+        ref_id: int,
+        payload: Dict[str, Any],
+        now_iso: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        ts = now_iso or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        row = conn.execute("SELECT entry_hash FROM immutable_audit_log ORDER BY seq DESC LIMIT 1").fetchone()
+        prev_hash = str(row["entry_hash"]) if row is not None else ("0" * 64)
+        canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        entry_hash = self._compute_audit_hash(prev_hash, str(event_type), int(ref_id), canonical, ts)
+        cur = conn.execute(
+            """
+            INSERT INTO immutable_audit_log (
+                event_type, ref_id, payload_json, prev_hash, entry_hash, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (str(event_type), int(ref_id), canonical, prev_hash, entry_hash, ts),
+        )
+        return {
+            "seq": int(cur.lastrowid),
+            "event_type": str(event_type),
+            "ref_id": int(ref_id),
+            "prev_hash": prev_hash,
+            "entry_hash": entry_hash,
+            "created_at": ts,
+        }
+
+    def append_immutable_audit(
+        self,
+        event_type: str,
+        ref_id: int,
+        payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Inserta un evento sellado criptográficamente (SHA-256 encadenado) en la bitácora inmutable."""
+        with self._lock, self._connect() as conn:
+            res = self._append_immutable_audit_tx(conn, event_type, ref_id, payload)
+            conn.commit()
+            return res
+
+    def verify_audit_chain(self) -> Dict[str, Any]:
+        """Verifica la integridad criptográfica completa de la cadena SHA-256 en immutable_audit_log."""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT seq, event_type, ref_id, payload_json, prev_hash, entry_hash, created_at "
+                "FROM immutable_audit_log ORDER BY seq ASC"
+            ).fetchall()
+        expected_prev = "0" * 64
+        head_hash = expected_prev
+        for r in rows:
+            seq = int(r["seq"])
+            if str(r["prev_hash"]) != expected_prev:
+                return {
+                    "valid": False,
+                    "total_entries": len(rows),
+                    "head_hash": head_hash,
+                    "broken_seq": seq,
+                    "reason": "PREV_HASH_MISMATCH",
+                }
+            recalc = self._compute_audit_hash(
+                expected_prev,
+                str(r["event_type"]),
+                int(r["ref_id"]),
+                str(r["payload_json"]),
+                str(r["created_at"]),
+            )
+            if recalc != str(r["entry_hash"]):
+                return {
+                    "valid": False,
+                    "total_entries": len(rows),
+                    "head_hash": head_hash,
+                    "broken_seq": seq,
+                    "reason": "ENTRY_HASH_TAMPERED",
+                }
+            expected_prev = recalc
+            head_hash = recalc
+        return {
+            "valid": True,
+            "total_entries": len(rows),
+            "head_hash": head_hash,
+            "broken_seq": None,
+            "reason": "OK",
+        }
+
+    def reconstruct_decision_trace(self, decision_id: Optional[int] = None) -> Dict[str, Any]:
+        """Reconstruye de punta a punta una decisión auditable junto con sus órdenes y sellos SHA-256."""
+        with self._lock, self._connect() as conn:
+            if decision_id is not None:
+                dec_row = conn.execute(
+                    "SELECT * FROM agent_decisions WHERE decision_id = ?",
+                    (int(decision_id),),
+                ).fetchone()
+            else:
+                dec_row = conn.execute(
+                    "SELECT * FROM agent_decisions ORDER BY decision_id DESC LIMIT 1"
+                ).fetchone()
+            if dec_row is None:
+                return {
+                    "found": False,
+                    "decision": None,
+                    "orders": [],
+                    "audit_entries": [],
+                    "chain_verification": self.verify_audit_chain(),
+                }
+            dec = dict(dec_row)
+            try:
+                dec["indicators"] = json.loads(dec.get("indicators_json") or "{}")
+            except Exception:
+                dec["indicators"] = {}
+            did = int(dec["decision_id"])
+            orders = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM paper_orders WHERE decision_id = ? ORDER BY order_id ASC",
+                    (did,),
+                ).fetchall()
+            ]
+            order_ids = [int(o["order_id"]) for o in orders]
+            audit_rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM immutable_audit_log WHERE (event_type = 'DECISION' AND ref_id = ?) "
+                    "OR (event_type = 'TRADE_PLAN' AND ref_id = ?) ORDER BY seq ASC",
+                    (did, did),
+                ).fetchall()
+            ]
+            if order_ids:
+                ph = ",".join("?" for _ in order_ids)
+                ord_audits = [
+                    dict(r)
+                    for r in conn.execute(
+                        f"SELECT * FROM immutable_audit_log WHERE event_type = 'PAPER_ORDER' AND ref_id IN ({ph}) ORDER BY seq ASC",
+                        tuple(order_ids),
+                    ).fetchall()
+                ]
+                audit_rows.extend(ord_audits)
+                audit_rows.sort(key=lambda x: int(x["seq"]))
+        return {
+            "found": True,
+            "decision_id": did,
+            "decision": dec,
+            "orders": orders,
+            "audit_entries": audit_rows,
+            "chain_verification": self.verify_audit_chain(),
+        }
+
+    def record_agent_weight_audit(
+        self,
+        weights: Dict[str, float],
+        accuracy: Dict[str, float],
+        sample_size: int,
+        trigger_reason: str = "TRADE_CLOSE_AUDIT",
+    ) -> int:
+        """Persiste y sella en bitácora inmutable una auditoría de pesos de los agentes contra desempeño real."""
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        clean_w = {str(k): round(float(v), 4) for k, v in (weights or {}).items()}
+        clean_acc = {str(k): round(float(v), 4) for k, v in (accuracy or {}).items()}
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO agent_weight_audit (
+                    weights_json, accuracy_json, sample_size, trigger_reason, created_at
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    json.dumps(clean_w, ensure_ascii=False),
+                    json.dumps(clean_acc, ensure_ascii=False),
+                    int(sample_size),
+                    str(trigger_reason),
+                    now_iso,
+                ),
+            )
+            aid = int(cur.lastrowid)
+            self._append_immutable_audit_tx(
+                conn,
+                event_type="AGENT_WEIGHT_AUDIT",
+                ref_id=aid,
+                payload={
+                    "weights": clean_w,
+                    "accuracy": clean_acc,
+                    "sample_size": int(sample_size),
+                    "trigger_reason": str(trigger_reason),
+                },
+                now_iso=now_iso,
+            )
+            conn.commit()
+            return aid
+
+    def get_agent_weight_history(self, limit: int = 25) -> List[Dict[str, Any]]:
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agent_weight_audit ORDER BY id DESC LIMIT ?",
+                (max(1, int(limit)),),
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["weights"] = json.loads(d.get("weights_json") or "{}")
+            except Exception:
+                d["weights"] = {}
+            try:
+                d["accuracy"] = json.loads(d.get("accuracy_json") or "{}")
+            except Exception:
+                d["accuracy"] = {}
+            out.append(d)
+        return out

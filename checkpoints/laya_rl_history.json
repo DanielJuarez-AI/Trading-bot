@@ -1,14 +1,12 @@
 {
   "architecture": "MLP-Lags24 + XGBoost Prior",
   "input_dim": 24,
-  "temperature": 1.7970765792408367,
-  "optimal_threshold": 0.5048,
+  "temperature": 1.8357136307478172,
+  "optimal_threshold": 0.5102,
   "epsilon": 0.02,
-  "total_rl_steps": 74668,
-  "episodes_trained": 7757,
+  "total_rl_steps": 74694,
+  "episodes_trained": 7759,
   "reward_history": [
-    42.225,
-    33.433,
     45.385,
     58.663,
     57.254,
@@ -66,11 +64,11 @@
     33.406,
     17.114,
     54.5,
-    51.129
+    51.129,
+    33.14,
+    8.682
   ],
   "confidence_calibration_history": [
-    84.46,
-    83.34,
     84.37,
     87.08,
     87.54,
@@ -128,7 +126,9 @@
     90.75,
     87.35,
     92.95,
-    91.96
+    91.96,
+    89.72,
+    87.83
   ],
-  "param_delta_norm": 0.3948138848490894
+  "param_delta_norm": 2.088260563173347
 }
