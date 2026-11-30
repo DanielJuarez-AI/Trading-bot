@@ -100,6 +100,7 @@ def generate_e2e_traced_decision() -> dict:
             "final_action": (buy_cycle.get("risk") or {}).get("final_action"),
             "trade_plan": buy_cycle.get("trade_plan"),
             "pattern_explorer": (buy_cycle.get("pattern_explorer") or {}).get("summary_note"),
+            "quant_alpha": (buy_cycle.get("quant_alpha") or {}).get("summary_note"),
         },
         "exit_cycle_summary": {
             "decision_id": sell_dec_id,

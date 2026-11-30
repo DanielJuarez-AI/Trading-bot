@@ -33,7 +33,7 @@ jobs:
 
       - name: Compile Python modules
         run: |
-          python -m py_compile server.py polymarket_final_agent.py ollama_gateway.py persistence_db.py pattern_explorer.py strategy_rules.py model_evaluation.py rl_agent.py agents_orchestrator.py paper_trading_sim.py scripts/generate_rubric_evidence.py tests/test_rubric_verification.py
+          python -m py_compile server.py polymarket_final_agent.py ollama_gateway.py persistence_db.py pattern_explorer.py strategy_rules.py quant_strategies.py model_evaluation.py rl_agent.py agents_orchestrator.py paper_trading_sim.py scripts/generate_rubric_evidence.py tests/test_rubric_verification.py
 
       - name: Check inline JavaScript syntax in index.html
         run: |

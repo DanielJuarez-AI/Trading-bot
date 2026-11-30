@@ -1,6 +1,6 @@
-# 🤖 Laya Polymarket AI Trading App (`v2.0.0`)
+# 🤖 Laya Polymarket AI Trading App (`v2.1.0`)
 
-![Versión](https://img.shields.io/badge/Versi%C3%B3n-v2.0.0_Rubrica_100pts-10b981?style=for-the-badge)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-v2.1.0_Rubrica_100pts-10b981?style=for-the-badge)
 ![Modo](https://img.shields.io/badge/Ejecuci%C3%B3n-100%25_Paper_Trading_(Bloqueo_Real)-38bdf8?style=for-the-badge)
 ![LLM](https://img.shields.io/badge/Cerebro_CIO-Ollama_Local_(qwen3:4b)_JSON_Schema-a855f7?style=for-the-badge)
 ![Bitácora](https://img.shields.io/badge/Bit%C3%A1cora-SQLite_WAL_%2B_Hash_SHA--256-f59e0b?style=for-the-badge)
@@ -22,7 +22,7 @@
 chmod +x start.sh && ./start.sh
 ```
 
-> El script crea `.env` desde [`.env.example`](./.env.example) si no existe, instala [`requirements.txt`](./requirements.txt) (`numpy`, `requests`) y levanta el dashboard en **`http://127.0.0.1:8050`**.  
+> El script crea `.env` desde [`.env.example`](./.env.example) si no existe, instala [`requirements.txt`](./requirements.txt) (`numpy`, `requests`, `xgboost`) y levanta el dashboard en **`http://127.0.0.1:8050`**.  
 > *(Opcional para LLM nativo local en GPU: `ollama pull qwen3:4b`; si Ollama no está corriendo y configuras `OLLAMA_STRICT_NATIVE=false`, arranca el motor local embebido para pruebas offline).*
 
 ---
@@ -33,9 +33,9 @@ chmod +x start.sh && ./start.sh
 flowchart LR
     UI["FrontEnd: index.html + React/TS<br/>(Velas 5m OHLCV + WebSockets WS)"] -->|"X-API-Key / HttpOnly"| API["BackEnd & Gateway (server.py :8050)<br/>API Documentada (/api/docs)"]
     API -->|"Paso 1: Solo Velas Cerradas"| VAL["Validador Causal 5m<br/>(Descarta vela abierta, edad <= 360s)"]
-    VAL -->|"Paso 2: 8->24D Causales"| MOD["ML/DL + PatternExplorer<br/>(MLP-Lags24 + XGB + Wilson)"]
+    VAL -->|"Paso 2: 8->24D + BS Digital"| MOD["ML/DL + QuantAlpha + PatternExplorer<br/>(MLP-Lags24+XGB • Black-Scholes N(d2) • VWAP/RSI7)"]
     MOD -->|"Pasos 3–4: Prompts v2.0.0"| CIO["Oficina Quant + Ollama Local<br/>(JSON Schema • Tools Solo Lectura)"]
-    CIO -->|"Paso 5: Veto Absoluto"| RISK["Motor de Riesgo + strategy_rules.py<br/>(Bracket/OCO • Quarter-Kelly • No Real)"]
+    CIO -->|"Paso 5: Veto Absoluto"| RISK["Motor de Riesgo + strategy_rules.py<br/>(Bracket/OCO • Quarter-Kelly • EV Maker >0 • No Real)"]
     RISK -->|"Paso 6: Idempotencia"| SIM["Simulador Paper ($50k / Vivo $1k)<br/>(allow_real_polymarket_orders=false)"]
     SIM -->|"SHA-256 Encadenado"| DB[("SQLite WAL<br/>immutable_audit_log + agent_weight_audit")]
 ```
@@ -49,11 +49,11 @@ Diagramas detallados de capas y secuencia completa en **[`docs/ARQUITECTURA_Y_FL
 | # | Criterio | Peso | Evidencia Verificable en el Repositorio |
 | :-: | :--- | :-: | :--- |
 | **1** | **App: FrontEnd y BackEnd** | **20** | Separación FrontEnd ([`index.html`](./index.html), [`frontend/src/react/`](./frontend/src/react/)) / BackEnd-Gateway ([`server.py`](./server.py), [`ollama_gateway.py`](./ollama_gateway.py)) / Broker Paper ([`paper_trading_sim.py`](./paper_trading_sim.py)); gráfico de **velas cerradas 5m OHLCV + EMA9** (`#candlesOhlcvCanvas`); WebSockets con reconexión + failover; claves solo en `.env` (`.gitignore`); **bitácora inmutable con cadena SHA-256** (`immutable_audit_log` + `/api/audit/verify_chain`); arranque 1 paso (`start.ps1`/`start.sh`) y CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)). |
-| **2** | **Consideraciones financieras** | **25** | Velas cerradas OHLCV 5m; indicadores microestructurales (`Parkinson`, `Garman-Klass`, `Realized Vol`, `Stoikov Microprice`, `Weighted OBI`, `OFI 15s`); métricas completas post-costos (`Win Rate`, `Expectativa/trade`, `Profit Factor`, `Sharpe`, `Sortino`, `Calmar`, `Max Drawdown`) en [`strategy_rules.py`](./strategy_rules.py) y [`paper_trading_sim.py`](./paper_trading_sim.py); comisiones Maker/Taker + spread + slippage; **SL/TP/Max-Hold definidos antes de entrar** (`BRACKET_OCO`); **Quarter-Kelly (`<= 1/2`)**; límites deterministas + Circuit Breaker (`3` pérdidas / `-3%` DD). |
-| **3** | **Aprendizaje (ML / DL) y predicciones** | **20** | Validación temporal Walk-Forward (`60% Train / 20% Val / 20% OOS Test`) sin fuga (`no_lookahead_verified=true`) en [`model_evaluation.py`](./model_evaluation.py) y [`notebooks/modelo_validacion_y_calibracion.ipynb`](./notebooks/modelo_validacion_y_calibracion.ipynb); compara líneas base (`Majority`, `Buy & Hold`) vs **ML clásico (`Logistic Regression L2`)** vs **DL (`Laya MLP-Lags24 + XGBoost Prior`)**; calibración Platt (`Brier`, `ECE`, bins) y PnL OOS post-costos superando las líneas base (`+$749.85` DL / `+$728.80` ML vs `+$319.43` Buy & Hold). |
-| **4** | **IA como cerebro de operaciones** | **15** | Agentes con rol único (`Laya-1`, `Laya-2`, `Laya-3`, `PatternExplorer`, `Cerebro CIO`); JSON Schema estricto (impidiendo `SELL` con `0` shares); riesgo determinista con veto absoluto; timeout + backoff + abstención `HOLD`; reconstrucción completa punta a punta (`/api/audit/decision`); **pesos de agentes auditados en SQLite** (`agent_weight_audit`); **prompts versionados (`v2.0.0`)** + sanitización anti *prompt injection*. |
-| **5** | **Trading: Entry, Long y Short** | **20** | Tesis cuantitativa y reglas compartidas Backtest == Vivo en [`strategy_rules.py`](./strategy_rules.py); reglas `LONG_UP` y `SHORT_DOWN_SYNTHETIC` simétricas (justificando formalmente por qué no se usa short con margen en mercados binarios); órdenes **Bracket/OCO** con `SL`, `TP`, `MAX_HOLD_TIME` e `INVALIDATION` selladas antes de ejecutar. |
-| | **TOTAL** | **100** | **21 pruebas automatizadas en `tests/test_rubric_verification.py` + CI + 5 entregables completos** |
+| **2** | **Consideraciones financieras** | **25** | Velas cerradas OHLCV 5m; indicadores microestructurales (`Parkinson`, `Garman-Klass`, `Realized Vol`, `VWAP`, `ATR14`, `RSI7`, `Stoikov Microprice`, `Weighted OBI`, `OFI 15s`) y valuación **Black-Scholes Digital (`Φ(d2)`)** en [`quant_strategies.py`](./quant_strategies.py); métricas completas post-costos (`Win Rate`, `Expectativa/trade`, `Profit Factor`, `Sharpe`, `Sortino`, `Calmar`, `Max Drawdown`) en [`strategy_rules.py`](./strategy_rules.py) y [`paper_trading_sim.py`](./paper_trading_sim.py); comisiones dinámicas Maker/Taker + spread + slippage; **SL/TP/Max-Hold/Breakeven definidos antes de entrar** (`BRACKET_OCO`); **Quarter-Kelly (`<= 1/2`)**; límites deterministas + Circuit Breaker (`3` pérdidas consecutivas → enfriamiento `5m`). |
+| **3** | **Aprendizaje (ML / DL) y predicciones** | **20** | Validación temporal Walk-Forward (`60% Train / 20% Val / 20% OOS Test`) sin fuga (`no_lookahead_verified=true`) en [`model_evaluation.py`](./model_evaluation.py) y [`notebooks/modelo_validacion_y_calibracion.ipynb`](./notebooks/modelo_validacion_y_calibracion.ipynb); compara líneas base (`Majority`, `Buy & Hold`) vs **ML clásico (`Logistic Regression L2`)** vs **DL (`Laya MLP-Lags24 + XGBoost Prior`)**; calibración Platt (`Brier`, `ECE`, bins), PnL OOS post-costos superando las líneas base (`+$728.80` ML / `+$682.06` DL vs `+$319.43` Buy & Hold) y análisis de resultados y limitaciones en [`docs/REPORTE_MODELO_ML_DL.md`](./docs/REPORTE_MODELO_ML_DL.md). |
+| **4** | **IA como cerebro de operaciones** | **15** | Agentes con rol único (`Laya-1`, `Laya-2`, `Laya-3`, `PatternExplorer`, `QuantAlpha v2.1`, `Cerebro CIO`); JSON Schema estricto (impidiendo `SELL` con `0` shares); riesgo determinista con veto absoluto + veto de EV negativo post-costos; timeout + backoff + abstención `HOLD`; reconstrucción completa punta a punta (`/api/audit/decision`); **pesos de agentes auditados en SQLite** (`agent_weight_audit`); **prompts versionados (`v2.0.0`)** + sanitización anti *prompt injection*. |
+| **5** | **Trading: Entry, Long y Short** | **20** | Tesis cuantitativa multi-régimen (`DISLOCATION_BS_ARB`, `LIQUIDITY_SWEEP_REVERSAL`, `HIGH_VOL_MOMENTUM`, `LOW_VOL_MEAN_REVERSION`) y reglas compartidas Backtest == Vivo en [`strategy_rules.py`](./strategy_rules.py) + [`quant_strategies.py`](./quant_strategies.py); reglas `LONG_UP` y `SHORT_DOWN_SYNTHETIC` simétricas (justificando formalmente por qué no se usa short con margen en mercados binarios); órdenes **Bracket/OCO** (`SL`, `TP`, `MAX_HOLD_TIME`, `INVALIDATION`, `BREAKEVEN_LOCK`, `HOLD_TO_EXPIRY`) selladas antes de ejecutar. |
+| | **TOTAL** | **100** | **22 pruebas automatizadas en `tests/test_rubric_verification.py` (`test_01` a `test_23`) + CI + 5 entregables completos** |
 
 ---
 
@@ -91,7 +91,7 @@ Diagramas detallados de capas y secuencia completa en **[`docs/ARQUITECTURA_Y_FL
 
 - [x] Las claves no aparecen en el repositorio ni en el navegador (`.env` en `.gitignore`, `.env.example` limpio, validado en `test_02` y CI)
 - [x] La app rechaza el endpoint real (`allow_real_polymarket_orders=false`, `REAL_ORDER_BLOCKED`, validado en `test_03` y CI)
-- [x] Ninguna decisión usa la vela en curso ni datos futuros (`open_candle_discarded`, `no_lookahead_verified=true`, validado en `test_03`, `test_16`, `test_22`)
+- [x] Ninguna decisión usa la vela en curso ni datos futuros (`open_candle_discarded`, `no_lookahead_verified=true`, validado en `test_03`, `test_16`, `test_22`, `test_23`)
 - [x] Toda operación tiene SL, TP, tiempo máximo y tamaño calculado antes de entrar (`build_bracket_order_plan` sellado en `TRADE_PLAN`, validado en `test_21`)
 - [x] Las métricas incluyen comisiones y deslizamiento (`compute_financial_metrics`, `paper_trading_sim.py`, `model_evaluation.py`, validado en `test_21`, `test_22`)
 - [x] El modelo supera a una línea base fuera de muestra (`beats_baseline_oos=true` en `model_evaluation.py --check`, validado en `test_22`)
@@ -103,7 +103,8 @@ Diagramas detallados de capas y secuencia completa en **[`docs/ARQUITECTURA_Y_FL
 ## 🧪 Comandos de Verificación
 
 ```bash
-# 1. Suite completa de pruebas (21 tests: test_01 a test_22)
+# 1. Suite completa de pruebas (22 tests: test_01 a test_23)
+#    (Si Ollama no está corriendo en 127.0.0.1:11434, usar OLLAMA_STRICT_NATIVE=false)
 python -m unittest discover -s tests -p "test_*.py" -v
 
 # 2. Benchmark Walk-Forward OOS (ML clásico vs DL vs líneas base)

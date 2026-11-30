@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-30T20:25:11Z",
+  "generated_at": "2026-11-30T20:52:19Z",
   "strategy_version": "2.0.0",
   "dataset_source": "deterministic_btc_5m_benchmark_600",
   "no_lookahead_verified": true,
@@ -167,68 +167,61 @@
     "dl_laya_mlp_lags24_xgb": {
       "model_name": "DL: Laya MLP-Lags24 + XGBoost Prior",
       "accuracy_oos_pct": 59.17,
-      "brier_before_cal": 0.22089,
-      "brier_after_cal": 0.23167,
-      "log_loss_oos": 0.65508,
-      "ece_oos": 0.11066,
+      "brier_before_cal": 0.22107,
+      "brier_after_cal": 0.23176,
+      "log_loss_oos": 0.65528,
+      "ece_oos": 0.10636,
       "calibration_bins": [
-        {
-          "bin": "0.12-0.25",
-          "count": 1,
-          "avg_pred_prob": 0.2498,
-          "empirical_win_rate": 0.0,
-          "gap": 0.2498
-        },
         {
           "bin": "0.25-0.38",
           "count": 27,
-          "avg_pred_prob": 0.3203,
+          "avg_pred_prob": 0.3158,
           "empirical_win_rate": 0.3704,
-          "gap": 0.0501
+          "gap": 0.0545
         },
         {
           "bin": "0.38-0.50",
-          "count": 57,
-          "avg_pred_prob": 0.4478,
-          "empirical_win_rate": 0.5439,
-          "gap": 0.096
+          "count": 58,
+          "avg_pred_prob": 0.4467,
+          "empirical_win_rate": 0.5345,
+          "gap": 0.0877
         },
         {
           "bin": "0.50-0.62",
           "count": 25,
-          "avg_pred_prob": 0.5676,
+          "avg_pred_prob": 0.5678,
           "empirical_win_rate": 0.72,
-          "gap": 0.1524
+          "gap": 0.1522
         },
         {
           "bin": "0.62-0.75",
           "count": 10,
-          "avg_pred_prob": 0.6606,
+          "avg_pred_prob": 0.6604,
           "empirical_win_rate": 0.9,
-          "gap": 0.2394
+          "gap": 0.2396
         }
       ],
       "trading_oos_post_costs": {
-        "total_trades": 85,
+        "total_trades": 86,
         "wins": 49,
-        "losses": 36,
-        "win_rate_pct": 57.65,
-        "expectancy_usd": 8.398,
-        "avg_win_usd": 61.63,
-        "avg_loss_usd": 64.05,
-        "payoff_ratio": 0.96,
-        "profit_factor": 1.31,
-        "sharpe_ratio": 1.17,
-        "sortino_ratio": 3.22,
-        "calmar_ratio": 3.9,
-        "max_drawdown_pct": 18.31,
+        "losses": 37,
+        "win_rate_pct": 56.98,
+        "expectancy_usd": 7.931,
+        "avg_win_usd": 60.79,
+        "avg_loss_usd": 62.07,
+        "payoff_ratio": 0.98,
+        "profit_factor": 1.3,
+        "sharpe_ratio": 1.13,
+        "sortino_ratio": 3.07,
+        "calmar_ratio": 3.73,
+        "max_drawdown_pct": 18.28,
         "total_fees_usd": 0.0,
-        "total_slippage_usd": 8.1612,
-        "net_pnl_usd": 713.82,
-        "net_roi_pct": 71.38,
-        "final_bankroll_usd": 1713.82,
+        "total_slippage_usd": 8.0807,
+        "net_pnl_usd": 682.06,
+        "net_roi_pct": 68.21,
+        "final_bankroll_usd": 1682.06,
         "long_trades": 22,
-        "short_synthetic_trades": 63,
+        "short_synthetic_trades": 64,
         "order_mode": "MAKER_PRIORITY",
         "spread_assumption": 0.012,
         "slippage_bps": 15.0

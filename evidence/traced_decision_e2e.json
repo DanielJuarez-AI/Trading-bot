@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-29T02:49:07Z",
+  "generated_at": "2026-11-30T20:50:37Z",
   "description": "Traza completa punta a punta (Entry Bracket/OCO -> Ejecución Paper -> Take-Profit -> Auditoría Pesos -> Cadena SHA-256).",
   "entry_cycle_summary": {
     "decision_id": 1,
@@ -7,7 +7,7 @@
     "open_candle_discarded": false,
     "prompt_version": "2.0.0",
     "llm_action": "BUY",
-    "llm_justification": "Laya-1: UP (TRENDING, 87.8% conf) | Laya-2: OPTIMAL (99.5% conf, dir_edge +8.81%, spread 1.00%)",
+    "llm_justification": "Laya-1: UP (TRENDING, 94.3% conf) | Laya-2: OPTIMAL (dir_edge +19.07%, spread 1.00%, imb +0.42)",
     "risk_status": "APPROVED_BUY",
     "final_action": "BUY",
     "trade_plan": {
@@ -31,7 +31,8 @@
       "invalidation_rule": "Invalidar si el pronóstico de Laya revierte contra UP por >0.5% o si el tiempo abierto supera 900s sin alcanzar TP.",
       "short_policy_note": "Exposición direccional LONG UP (sin apalancamiento)."
     },
-    "pattern_explorer": "Continuación de Impulso + Flujo (UP, LOW_VOL) • n=17 (SQLite=0) • WR 47.1% (Wilson 29.0%) • Juicio: NEUTRAL"
+    "pattern_explorer": "Continuación de Impulso + Flujo (UP, LOW_VOL) • n=17 (SQLite=0) • WR 47.1% (Wilson 29.0%) • Juicio: NEUTRAL",
+    "quant_alpha": "DISLOCATION_BS_ARB (UP) | BS=81.3% vs CLOB=52.0% | MakerEdge=+14.85% | VWAP=+2.41ATR | RSI7=91.2 | NORMAL_REGIME"
   },
   "exit_cycle_summary": {
     "decision_id": 2,
@@ -58,17 +59,17 @@
       "data_age_sec": 15.0,
       "btc_close": 90702.33,
       "poly_clob_prob": 0.52,
-      "model_forecast_prob": 0.6081,
-      "model_forecast_btc": 90845.62,
+      "model_forecast_prob": 0.7107,
+      "model_forecast_btc": 91045.9,
       "model_signal": "BUY",
       "indicators_json": "{\"parkinson_vol_5m\": 0.001435, \"garman_klass_vol_5m\": 0.001623, \"realized_vol_5m\": 0.001023, \"log_return_5m\": 0.000761, \"volume_zscore_5m\": -0.8429, \"taker_buy_ratio_5m\": 0.4411, \"polymarket_clob_mid\": 0.52, \"polymarket_momentum_5m\": 0.0065}",
       "llm_model": "qwen3:4b",
       "llm_version": "ollama-0.40.19-native",
       "llm_hardware": "Windows 11 | AMD64 Family 25 Model 124 Stepping 0, AuthenticAMD | PyTorch 2.15.0+cpu CPU (12 hilos)",
-      "llm_latency_ms": 4362.72,
+      "llm_latency_ms": 2588.14,
       "llm_action": "BUY",
-      "llm_justification": "Laya-1: UP (TRENDING, 87.8% conf) | Laya-2: OPTIMAL (99.5% conf, dir_edge +8.81%, spread 1.00%)",
-      "llm_raw_json": "{\n  \"action\": \"BUY\",\n  \"symbol\": \"POLY-BTC-5M\",\n  \"candle_date\": \"2026-11-03T09:50:00Z\",\n  \"justification\": \"Laya-1: UP (TRENDING, 87.8% conf) | Laya-2: OPTIMAL (99.5% conf, dir_edge +8.81%, spread 1.00%)\"\n}",
+      "llm_justification": "Laya-1: UP (TRENDING, 94.3% conf) | Laya-2: OPTIMAL (dir_edge +19.07%, spread 1.00%, imb +0.42)",
+      "llm_raw_json": "{\n  \"action\": \"BUY\",\n  \"symbol\": \"POLY-BTC-5M\",\n  \"candle_date\": \"2026-11-03T09:50:00Z\",\n  \"justification\": \"Laya-1: UP (TRENDING, 94.3% conf) | Laya-2: OPTIMAL (dir_edge +19.07%, spread 1.00%, imb +0.42)\"\n}",
       "risk_approved": 1,
       "risk_status": "APPROVED_BUY",
       "risk_reason": "Compra aprobada por $2,500.00 USDC (Exposición proyectada: 5.0% <= 20%, 0.0% comisión).",
@@ -76,7 +77,7 @@
       "cash_after_usdc": 47500.0,
       "position_shares_after": 4761.9,
       "equity_after_usdc": 49976.19,
-      "created_at": "2026-11-29T02:49:03Z",
+      "created_at": "2026-11-30T20:50:33Z",
       "indicators": {
         "parkinson_vol_5m": 0.001435,
         "garman_klass_vol_5m": 0.001623,
@@ -110,7 +111,7 @@
         "position_shares_after": 4761.9,
         "equity_after_usdc": 49976.19,
         "reason": "Compra aprobada por $2,500.00 USDC (Exposición proyectada: 5.0% <= 20%, 0.0% comisión).",
-        "created_at": "2026-11-29T02:49:03Z",
+        "created_at": "2026-11-30T20:50:33Z",
         "outcome_side": "UP"
       }
     ],
@@ -119,34 +120,34 @@
         "seq": 1,
         "event_type": "DECISION",
         "ref_id": 1,
-        "payload_json": "{\"btc_close\":90702.33,\"candle_iso\":\"2026-11-03T09:50:00Z\",\"cycle_num\":1,\"final_action\":\"BUY\",\"llm_action\":\"BUY\",\"mode\":\"DEMO_E2E\",\"model_forecast_prob\":0.6081,\"poly_clob_prob\":0.52,\"risk_approved\":true,\"risk_status\":\"APPROVED_BUY\",\"symbol\":\"POLY-BTC-5M\"}",
+        "payload_json": "{\"btc_close\":90702.33,\"candle_iso\":\"2026-11-03T09:50:00Z\",\"cycle_num\":1,\"final_action\":\"BUY\",\"llm_action\":\"BUY\",\"mode\":\"DEMO_E2E\",\"model_forecast_prob\":0.7107,\"poly_clob_prob\":0.52,\"risk_approved\":true,\"risk_status\":\"APPROVED_BUY\",\"symbol\":\"POLY-BTC-5M\"}",
         "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "entry_hash": "c6899a243ce114a46aa931d2bca8d6fc4133c0f6e374463fd0dcde1b17ed2295",
-        "created_at": "2026-11-29T02:49:03Z"
+        "entry_hash": "d15c3f3111bc51afbe64c6b14d5d2de88710961d6fd03ade063ec33c7bf30b45",
+        "created_at": "2026-11-30T20:50:33Z"
       },
       {
         "seq": 2,
         "event_type": "TRADE_PLAN",
         "ref_id": 1,
         "payload_json": "{\"direction\":\"UP\",\"entry_prob\":0.52,\"est_entry_fee_usd\":0.0,\"est_slippage_usd\":12.5,\"exposure_mode\":\"LONG_UP\",\"invalidation_rule\":\"Invalidar si el pronóstico de Laya revierte contra UP por >0.5% o si el tiempo abierto supera 900s sin alcanzar TP.\",\"max_hold_sec\":900,\"order_type\":\"BRACKET_OCO\",\"planned_shares\":4807.69,\"reward_usd\":287.5,\"risk_usd\":312.5,\"rr_ratio\":0.92,\"short_policy_note\":\"Exposición direccional LONG UP (sin apalancamiento).\",\"size_usdc\":2500.0,\"sl_pct\":12.0,\"sl_prob\":0.4576,\"strategy_version\":\"2.0.0\",\"tp_pct\":12.0,\"tp_prob\":0.5824}",
-        "prev_hash": "c6899a243ce114a46aa931d2bca8d6fc4133c0f6e374463fd0dcde1b17ed2295",
-        "entry_hash": "2324a7ae2f2da80a5c7d50f65c797c533fbb45b77e454ac7b748984a139aa0bf",
-        "created_at": "2026-11-29T02:49:03Z"
+        "prev_hash": "d15c3f3111bc51afbe64c6b14d5d2de88710961d6fd03ade063ec33c7bf30b45",
+        "entry_hash": "4e84e9211911fc443f6e4863a43d8bc3b46d802fa5afc0677e52116405494ccf",
+        "created_at": "2026-11-30T20:50:33Z"
       },
       {
         "seq": 3,
         "event_type": "PAPER_ORDER",
         "ref_id": 1,
         "payload_json": "{\"decision_id\":1,\"exec_price_prob\":0.525,\"executed_usdc\":2500.0,\"mode\":\"DEMO_E2E\",\"outcome_side\":\"UP\",\"realized_pnl_usdc\":0.0,\"shares_delta\":4761.9,\"side\":\"BUY\",\"status\":\"EXECUTED\"}",
-        "prev_hash": "2324a7ae2f2da80a5c7d50f65c797c533fbb45b77e454ac7b748984a139aa0bf",
-        "entry_hash": "d48310a4f22afe9c38487e8d9d19421370cddaa385061f2ac4ba0a28d46cfb60",
-        "created_at": "2026-11-29T02:49:03Z"
+        "prev_hash": "4e84e9211911fc443f6e4863a43d8bc3b46d802fa5afc0677e52116405494ccf",
+        "entry_hash": "74bb4530526c148362ebbe91c940ce061747cec384cb1e90054f24fb4bc6c33e",
+        "created_at": "2026-11-30T20:50:33Z"
       }
     ],
     "chain_verification": {
       "valid": true,
       "total_entries": 6,
-      "head_hash": "4be4db38b383d41448f2299b28b51683838fa075e14a406d18fea2a3886af573",
+      "head_hash": "c7948586cb3c04a42c80a0a087f1e40905bba6ecaedbe8ee2c7faf8a48022b1a",
       "broken_seq": null,
       "reason": "OK"
     }
@@ -164,17 +165,17 @@
       "data_age_sec": 12.0,
       "btc_close": 90673.62,
       "poly_clob_prob": 0.61,
-      "model_forecast_prob": 0.5432,
-      "model_forecast_btc": 90585.16,
+      "model_forecast_prob": 0.4232,
+      "model_forecast_btc": 90369.09,
       "model_signal": "SELL",
       "indicators_json": "{\"parkinson_vol_5m\": 0.000886, \"garman_klass_vol_5m\": 0.001025, \"realized_vol_5m\": 0.000559, \"log_return_5m\": -0.000317, \"volume_zscore_5m\": 0.1134, \"taker_buy_ratio_5m\": 0.4275, \"polymarket_clob_mid\": 0.61, \"polymarket_momentum_5m\": -0.0027}",
       "llm_model": "qwen3:4b",
       "llm_version": "ollama-0.40.19-native",
       "llm_hardware": "Windows 11 | AMD64 Family 25 Model 124 Stepping 0, AuthenticAMD | PyTorch 2.15.0+cpu CPU (12 hilos)",
-      "llm_latency_ms": 3306.11,
+      "llm_latency_ms": 3101.47,
       "llm_action": "SELL",
-      "llm_justification": "Laya-1: DOWN (TRENDING) | Laya-2: OPTIMAL (dir_edge -6.68%, spread 1.00%, imb +0.12, prof $3,100)",
-      "llm_raw_json": "{\n  \"action\": \"SELL\",\n  \"symbol\": \"POLY-BTC-5M\",\n  \"candle_date\": \"2026-11-03T09:55:00Z\",\n  \"justification\": \"Laya-1: DOWN (TRENDING) | Laya-2: OPTIMAL (dir_edge -6.68%, spread 1.00%, imb +0.12, prof $3,100)\"\n}",
+      "llm_justification": "Laya-1: DOWN (TRENDING/LOW_VOL_RANGE) | DISLOCATION_BS_ARB BS=26.7% VWAP=+2.2ATR RSI=83; Laya-2: OPTIMAL (dir_edge -18.68%, spread 1.00%, imb +0.12, prof $3,100)",
+      "llm_raw_json": "{\n  \"action\": \"SELL\",\n  \"symbol\": \"POLY-BTC-5M\",\n  \"candle_date\": \"2026-11-03T09:55:00Z\",\n  \"justification\": \"Laya-1: DOWN (TRENDING/LOW_VOL_RANGE) | DISLOCATION_BS_ARB BS=26.7% VWAP=+2.2ATR RSI=83; Laya-2: OPTIMAL (dir_edge -18.68%, spread 1.00%, imb +0.12, prof $3,100)\"\n}",
       "risk_approved": 1,
       "risk_status": "TAKE_PROFIT_TRIGGERED",
       "risk_reason": "Take-Profit determinista alcanzado (+16.19% >= +12.0%). Venta de 4761.90 shares [UP] para asegurar ganancia.",
@@ -182,7 +183,7 @@
       "cash_after_usdc": 50380.95,
       "position_shares_after": 0.0,
       "equity_after_usdc": 50380.95,
-      "created_at": "2026-11-29T02:49:06Z",
+      "created_at": "2026-11-30T20:50:37Z",
       "indicators": {
         "parkinson_vol_5m": 0.000886,
         "garman_klass_vol_5m": 0.001025,
@@ -216,7 +217,7 @@
         "position_shares_after": 0.0,
         "equity_after_usdc": 50380.95,
         "reason": "Take-Profit determinista alcanzado (+16.19% >= +12.0%). Venta de 4761.90 shares [UP] para asegurar ganancia.",
-        "created_at": "2026-11-29T02:49:06Z",
+        "created_at": "2026-11-30T20:50:37Z",
         "outcome_side": "UP"
       }
     ],
@@ -225,25 +226,25 @@
         "seq": 4,
         "event_type": "DECISION",
         "ref_id": 2,
-        "payload_json": "{\"btc_close\":90673.62,\"candle_iso\":\"2026-11-03T09:55:00Z\",\"cycle_num\":2,\"final_action\":\"SELL\",\"llm_action\":\"SELL\",\"mode\":\"DEMO_E2E\",\"model_forecast_prob\":0.5432,\"poly_clob_prob\":0.61,\"risk_approved\":true,\"risk_status\":\"TAKE_PROFIT_TRIGGERED\",\"symbol\":\"POLY-BTC-5M\"}",
-        "prev_hash": "d48310a4f22afe9c38487e8d9d19421370cddaa385061f2ac4ba0a28d46cfb60",
-        "entry_hash": "38b8e0e5994596e32f2b66f27ee41ca2df9305932b2ca7775d56ea76d5fa4eda",
-        "created_at": "2026-11-29T02:49:06Z"
+        "payload_json": "{\"btc_close\":90673.62,\"candle_iso\":\"2026-11-03T09:55:00Z\",\"cycle_num\":2,\"final_action\":\"SELL\",\"llm_action\":\"SELL\",\"mode\":\"DEMO_E2E\",\"model_forecast_prob\":0.4232,\"poly_clob_prob\":0.61,\"risk_approved\":true,\"risk_status\":\"TAKE_PROFIT_TRIGGERED\",\"symbol\":\"POLY-BTC-5M\"}",
+        "prev_hash": "74bb4530526c148362ebbe91c940ce061747cec384cb1e90054f24fb4bc6c33e",
+        "entry_hash": "7f37523de7ea503c7c2143834294127c51f043d0f26ef489be2a2ab6a2986262",
+        "created_at": "2026-11-30T20:50:37Z"
       },
       {
         "seq": 5,
         "event_type": "PAPER_ORDER",
         "ref_id": 2,
         "payload_json": "{\"decision_id\":2,\"exec_price_prob\":0.605,\"executed_usdc\":2880.95,\"mode\":\"DEMO_E2E\",\"outcome_side\":\"UP\",\"realized_pnl_usdc\":380.95,\"shares_delta\":-4761.9,\"side\":\"SELL\",\"status\":\"EXECUTED\"}",
-        "prev_hash": "38b8e0e5994596e32f2b66f27ee41ca2df9305932b2ca7775d56ea76d5fa4eda",
-        "entry_hash": "5408bf23aed051720a33eaabba287396e86073db8cef59201b779bac5c2839d2",
-        "created_at": "2026-11-29T02:49:06Z"
+        "prev_hash": "7f37523de7ea503c7c2143834294127c51f043d0f26ef489be2a2ab6a2986262",
+        "entry_hash": "d8be8a375d6983331673d788c56015f759963941206af979ed157e456e8af296",
+        "created_at": "2026-11-30T20:50:37Z"
       }
     ],
     "chain_verification": {
       "valid": true,
       "total_entries": 6,
-      "head_hash": "4be4db38b383d41448f2299b28b51683838fa075e14a406d18fea2a3886af573",
+      "head_hash": "c7948586cb3c04a42c80a0a087f1e40905bba6ecaedbe8ee2c7faf8a48022b1a",
       "broken_seq": null,
       "reason": "OK"
     }
@@ -255,7 +256,7 @@
       "accuracy_json": "{\"laya_1\": 1.0, \"laya_2\": 1.0, \"pattern_explorer\": 1.0}",
       "sample_size": 1,
       "trigger_reason": "PAPER_SELL_ORDER_2",
-      "created_at": "2026-11-29T02:49:06Z",
+      "created_at": "2026-11-30T20:50:37Z",
       "weights": {
         "laya_1": 0.45,
         "laya_2": 0.35,
@@ -271,7 +272,7 @@
   "immutable_chain_verification": {
     "valid": true,
     "total_entries": 6,
-    "head_hash": "4be4db38b383d41448f2299b28b51683838fa075e14a406d18fea2a3886af573",
+    "head_hash": "c7948586cb3c04a42c80a0a087f1e40905bba6ecaedbe8ee2c7faf8a48022b1a",
     "broken_seq": null,
     "reason": "OK"
   },
@@ -293,7 +294,7 @@
     "executed_orders_count": 2,
     "rejected_orders_count": 0,
     "restart_recoveries": 0,
-    "updated_at": "2026-11-29T02:49:06Z",
+    "updated_at": "2026-11-30T20:50:37Z",
     "position_side": "FLAT",
     "position_value_usdc": 0.0,
     "total_equity_usdc": 50380.95,

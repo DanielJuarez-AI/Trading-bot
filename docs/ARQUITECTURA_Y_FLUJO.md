@@ -9,19 +9,19 @@ Este documento detalla la separación de capas (**FrontEnd**, **BackEnd / Gatewa
 ```mermaid
 flowchart TB
     subgraph FE["Capa 1 · FrontEnd (Navegador — 0 Secretos)"]
-        UI["index.html + React 18 / TypeScript<br/>(frontend/src/react/PolymarketAgentDashboard.tsx)"]
-        OHLCV["Gráfico Velas 5m OHLCV + EMA9<br/>(#candlesOhlcvCanvas)"]
-        WS["WebSockets Tiempo Real con Reconexión<br/>(Polymarket RTDS Chainlink + CLOB WS + Coinbase Failover)"]
-        CTRL["Controles Unificados + Circuit Breaker<br/>(Iniciar / Pausar / Detener • Racha 3 • DD -3%)"]
+        UI["index.html (v2.1.0, Dark Mode) + React 18 / TypeScript<br/>(frontend/src/react/PolymarketAgentDashboard.tsx)"]
+        OHLCV["Gráfico Velas 5m OHLCV + EMA9 + HUD Quant Alpha<br/>(#candlesOhlcvCanvas + Constelación Pulsos Fluidos)"]
+        WS["WebSockets Tiempo Real con Reconexión<br/>(Polymarket RTDS Chainlink + CLOB WS + Coinbase Lead-Lag)"]
+        CTRL["Controles Unificados + Circuit Breaker<br/>(Iniciar / Pausar / Detener • Ventana 25–120s • EV Maker >0 • Racha 3)"]
     end
 
     subgraph BE["Capa 2 · BackEnd y Gateway Privado (server.py :8050)"]
         API["API HTTP Documentada (/api/docs)<br/>Auth: X-API-Key + Cookie HttpOnly SameSite=Strict"]
         VAL["Paso 1: Validador Velas Cerradas 5m<br/>(Descarta vela abierta, valida orden y edad <= 360s)"]
-        FEAT["Paso 2: 8 Features Causales + Escalador v1.0.0<br/>+ LayaRLAgent (MLP-Lags24 + XGBoost Prior) + PatternExplorer"]
+        FEAT["Paso 2: 8->24D Causales + Escalador v1.0.0<br/>+ LayaRLAgent (MLP+XGB) + QuantStrategies v2.1 (BS Digital/VWAP/RSI7) + PatternExplorer"]
         GW["Paso 3–4: PrivateOllamaGateway (ollama_gateway.py)<br/>Prompts Versionados v2.0.0 + Anti-Prompt-Injection + JSON Schema"]
         LLM["Ollama Local 127.0.0.1:11434 (qwen3:4b)<br/>Solo Lectura • 0% Nube • Timeout + Backoff + Abstención HOLD"]
-        RISK["Paso 5: DeterministicRiskEngine + strategy_rules.py<br/>Veto Absoluto • Bracket/OCO • Bloqueo <60s • Real Order Block"]
+        RISK["Paso 5: DeterministicRiskEngine + strategy_rules.py<br/>Veto Absoluto • Bracket/OCO + Breakeven/Hold-to-Expiry • Bloqueo <60s"]
     end
 
     subgraph BR["Capa 3 · Broker Simulado Paper & Persistencia Inmutable"]
