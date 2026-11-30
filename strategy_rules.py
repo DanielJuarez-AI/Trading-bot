@@ -73,6 +73,14 @@ def compute_quarter_kelly_size(
     }
 
 
+def calc_polymarket_dynamic_fee_per_share(price_prob: float, is_maker: bool = False) -> float:
+    """Comisión dinámica por share en Polymarket 5m (Maker = $0.00; Taker p*(1-p))."""
+    if is_maker:
+        return 0.0
+    p = float(np.clip(float(price_prob), 0.01, 0.99))
+    return round(0.05 * p * (1.0 - p), 5)
+
+
 def evaluate_entry_rules(
     model_prob_up: float,
     market_prob_up: float,
@@ -84,6 +92,7 @@ def evaluate_entry_rules(
     max_entry_prob: float = 0.75,
     last_minute_lockout_sec: int = 60,
     pattern_judgment: str = "NEUTRAL",
+    is_maker: bool = True,
 ) -> Dict[str, Any]:
     """
     Reglas objetivas de entrada compartidas entre backtest y ejecución en vivo.
@@ -98,6 +107,9 @@ def evaluate_entry_rules(
     exposure_mode = "LONG_UP" if direction == "UP" else "SHORT_DOWN_SYNTHETIC"
     entry_prob = p_mkt if direction == "UP" else (1.0 - p_mkt)
     net_edge = abs(signed_edge) - (spread * 0.5)
+    fee_per_share = calc_polymarket_dynamic_fee_per_share(entry_prob, is_maker=is_maker)
+    taker_fee_ps = calc_polymarket_dynamic_fee_per_share(entry_prob, is_maker=False)
+    fee_adjusted_edge = abs(signed_edge) - (0.0 if is_maker else (spread * 0.5 + fee_per_share))
 
     reasons: List[str] = []
     if int(remaining_window_sec) < int(last_minute_lockout_sec):
@@ -111,6 +123,13 @@ def evaluate_entry_rules(
     if str(pattern_judgment).upper() == "TRAP_AVOID":
         reasons.append("PATTERN_TRAP_AVOID")
 
+    if len(reasons) > 0:
+        rec_mode = "NO_TRADE"
+    elif (abs(signed_edge) - spread * 0.5 - taker_fee_ps) >= 0.025 and spread <= 0.015:
+        rec_mode = "TAKER_IMMEDIATE"
+    else:
+        rec_mode = "MAKER_LIMIT"
+
     return {
         "allow_entry": len(reasons) == 0,
         "direction": direction,
@@ -118,6 +137,9 @@ def evaluate_entry_rules(
         "entry_prob": round(entry_prob, 4),
         "signed_edge": round(signed_edge, 4),
         "net_edge": round(net_edge, 4),
+        "fee_per_share": round(fee_per_share, 5),
+        "fee_adjusted_edge": round(fee_adjusted_edge, 4),
+        "recommended_order_mode": rec_mode,
         "veto_reasons": reasons,
         "strategy_version": STRATEGY_VERSION,
     }
@@ -215,6 +237,56 @@ def evaluate_bracket_exit(
         return {"should_exit": True, "exit_reason": "MAX_HOLD_TIME", "roi_pct": roi_pct}
     if bool(model_adverse):
         return {"should_exit": True, "exit_reason": "INVALIDATION", "roi_pct": roi_pct}
+    return {"should_exit": False, "exit_reason": "HOLD", "roi_pct": roi_pct}
+
+
+def evaluate_breakeven_trailing_exit(
+    entry_prob: float,
+    current_mark_prob: float,
+    peak_roi_pct: float,
+    elapsed_sec: float,
+    remaining_window_sec: int = 180,
+    bs_fair_prob: float = 0.50,
+    stop_loss_pct: float = 10.0,
+    take_profit_pct: float = 12.0,
+    max_hold_sec: int = 240,
+    breakeven_trigger_pct: float = 8.0,
+    breakeven_floor_pct: float = 1.0,
+    trailing_trigger_pct: float = 14.0,
+    trailing_keep_ratio: float = 0.70,
+) -> Dict[str, Any]:
+    """
+    Evalúa salida asimétrica avanzada para opciones binarias 5m:
+    1) STOP_LOSS determinista
+    2) HOLD_TO_EXPIRY inteligente si falta <=65s y BS >= 84% (evita comisión Taker al cobrar $1.00)
+    3) TRAILING_PROFIT_LOCK si el pico superó `trailing_trigger_pct`
+    4) BREAKEVEN_LOCK si llegó a +8% y retrocede hacia <= +1%
+    5) TAKE_PROFIT / MAX_HOLD_TIME
+    """
+    p_in = max(0.01, float(entry_prob))
+    p_now = float(np.clip(float(current_mark_prob), 0.01, 0.99))
+    roi_pct = round(((p_now - p_in) / p_in) * 100.0, 2)
+    peak_roi = max(float(peak_roi_pct), roi_pct)
+
+    if roi_pct <= -abs(float(stop_loss_pct)):
+        return {"should_exit": True, "exit_reason": "STOP_LOSS", "roi_pct": roi_pct}
+
+    # Si falta <= 65s, la probabilidad justa Black-Scholes es >= 84% y vamos ganando >= +6%, retener a expiración ($1.00 sin fee)
+    if int(remaining_window_sec) <= 65 and float(bs_fair_prob) >= 0.84 and roi_pct >= 6.0:
+        return {"should_exit": False, "exit_reason": "HOLD_TO_EXPIRY", "roi_pct": roi_pct}
+
+    if peak_roi >= float(trailing_trigger_pct) and roi_pct <= (peak_roi * float(trailing_keep_ratio)):
+        return {"should_exit": True, "exit_reason": "TRAILING_PROFIT_LOCK", "roi_pct": roi_pct}
+
+    if peak_roi >= float(breakeven_trigger_pct) and roi_pct <= float(breakeven_floor_pct):
+        return {"should_exit": True, "exit_reason": "BREAKEVEN_LOCK", "roi_pct": roi_pct}
+
+    if roi_pct >= abs(float(take_profit_pct)):
+        return {"should_exit": True, "exit_reason": "TAKE_PROFIT", "roi_pct": roi_pct}
+
+    if max_hold_sec > 0 and float(elapsed_sec) >= float(max_hold_sec):
+        return {"should_exit": True, "exit_reason": "MAX_HOLD_TIME", "roi_pct": roi_pct}
+
     return {"should_exit": False, "exit_reason": "HOLD", "roi_pct": roi_pct}
 
 

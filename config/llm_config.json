@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "provider": "Ollama Local (Native Daemon) / External API Switch",
   "provider_mode": "local",
   "supported_provider_modes": [

@@ -8,6 +8,9 @@ PATTERN_LABELS: Dict[str, str] = {
     "VOLATILITY_SQUEEZE_BREAKOUT": "Compresión y Ruptura de Volatilidad",
     "MOMENTUM_CONTINUATION": "Continuación de Impulso + Flujo",
     "CHOP_SIDEWAYS": "Rango Lateral / Ruido (Chop)",
+    "LIQUIDITY_SWEEP_REVERSAL": "Barrido de Liquidez (Stop-Hunt + Absorción)",
+    "ENGULFING_FLOW_BREAKOUT": "Envolvente con Flujo Institucional",
+    "VWAP_MEAN_REVERSION": "Reversión a VWAP (Agotamiento Extremo)",
     "NORMAL_TREND": "Tendencia Estructural Estándar",
 }
 
@@ -70,7 +73,15 @@ def classify_candle_pattern(
             "wick_ratio": 0.0,
             "body_ratio": 0.0,
             "vol_ratio": 1.0,
+            "vwap_dev_atr": 0.0,
+            "rsi_7": 50.0,
         }
+
+    from quant_strategies import compute_btc_microstructure_indicators
+
+    micro = compute_btc_microstructure_indicators(klines_window[-30:])
+    vwap_dev_atr = float(micro.get("vwap_dev_atr", 0.0))
+    rsi_7 = float(micro.get("rsi_7", 50.0))
 
     parsed = [_extract_ohlcv(k) for k in klines_window[-30:]]
     o, h, l, c, v, tb = parsed[-1]
@@ -141,6 +152,35 @@ def classify_candle_pattern(
         elif rng_rel <= (0.75 * median_range) and (0.45 <= taker_ratio <= 0.55) and body_ratio < 0.45:
             pattern_code = "CHOP_SIDEWAYS"
             direction_bias = "NEUTRAL"
+        else:
+            # 5. Barrido de Liquidez (Stop-Hunt sobre últimos 6 máximos/mínimos)
+            prev6_high = max(k[1] for k in parsed[-7:-1]) if len(parsed) >= 7 else h
+            prev6_low = min(k[2] for k in parsed[-7:-1]) if len(parsed) >= 7 else l
+            if len(parsed) >= 7 and h > prev6_high and c < prev6_high and upper_wick_ratio >= 0.38:
+                pattern_code = "LIQUIDITY_SWEEP_REVERSAL"
+                direction_bias = "DOWN"
+            elif len(parsed) >= 7 and l < prev6_low and c > prev6_low and lower_wick_ratio >= 0.38:
+                pattern_code = "LIQUIDITY_SWEEP_REVERSAL"
+                direction_bias = "UP"
+            else:
+                # 6. Envolvente con Flujo Institucional
+                po, _, _, pc, _, _ = parsed[-2]
+                prior_body = abs(pc - po)
+                if body_ratio >= 0.55 and prior_body > 1e-8 and body >= 1.3 * prior_body:
+                    if c > o and pc < po and (taker_ratio >= 0.55 or ofi_val >= 0.12):
+                        pattern_code = "ENGULFING_FLOW_BREAKOUT"
+                        direction_bias = "UP"
+                    elif c < o and pc > po and (taker_ratio <= 0.45 or ofi_val <= -0.12):
+                        pattern_code = "ENGULFING_FLOW_BREAKOUT"
+                        direction_bias = "DOWN"
+                # 7. Reversión a VWAP en agotamiento extremo sin flujo unilateral
+                if pattern_code == "NORMAL_TREND" and 0.36 <= taker_ratio <= 0.64:
+                    if vwap_dev_atr >= 1.7 and rsi_7 >= 74.0:
+                        pattern_code = "VWAP_MEAN_REVERSION"
+                        direction_bias = "DOWN"
+                    elif vwap_dev_atr <= -1.7 and rsi_7 <= 26.0:
+                        pattern_code = "VWAP_MEAN_REVERSION"
+                        direction_bias = "UP"
 
     return {
         "pattern_code": pattern_code,
@@ -151,6 +191,8 @@ def classify_candle_pattern(
         "wick_ratio": round(dominant_wick_ratio, 4),
         "body_ratio": round(body_ratio, 4),
         "vol_ratio": round(vol_ratio, 3),
+        "vwap_dev_atr": round(vwap_dev_atr, 3),
+        "rsi_7": round(rsi_7, 2),
     }
 
 

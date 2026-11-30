@@ -931,6 +931,13 @@ class PrivateOllamaGateway:
         avg_entry_prob = float(safe_obs.get("avg_entry_prob", poly_prob))
         mark_prob_open = (1.0 - poly_prob) if pos_side == "DOWN" else poly_prob
         unrealized_edge_pct = round((mark_prob_open - avg_entry_prob) * 100.0, 2) if pos_shares > 0 else 0.0
+        quant_alpha = safe_obs.get("quant_alpha") or {}
+        qa_strategy = str(quant_alpha.get("active_strategy", "NORMAL"))
+        qa_bs_prob = float(quant_alpha.get("bs_fair_prob_up", forecast_prob))
+        qa_maker_edge = float(quant_alpha.get("maker_edge_pct", edge_pct))
+        qa_vwap_atr = float(quant_alpha.get("vwap_dev_atr", 0.0))
+        qa_rsi7 = float(quant_alpha.get("rsi_7", 50.0))
+        qa_vol_reg = str(quant_alpha.get("vol_regime", "NORMAL_REGIME"))
 
         # Derivación determinista compartida para Laya-1 y Laya-2 (soporte direccional simétrico UP y DOWN)
         if abs(forecast_prob - poly_prob) < 0.004 and abs(taker_ratio - 0.50) < 0.015:
@@ -958,6 +965,10 @@ class PrivateOllamaGateway:
             det_vetos.append("LOW_DEPTH_L2")
         if pos_shares == 0 and edge_pct < 0.25:
             det_vetos.append("LOW_NET_EDGE")
+        if pos_shares == 0 and quant_alpha and qa_maker_edge < 0.0:
+            det_vetos.append("NEGATIVE_EV_AFTER_FEES")
+        if pos_shares == 0 and qa_strategy == "NO_TRADE_CHOP" and edge_pct < 0.8:
+            det_vetos.append("NO_TRADE_CHOP_REGIME")
 
         if rem_sec < 60 or exposure_pct >= 19.5:
             det_exec = "BLOCKED"
@@ -970,8 +981,8 @@ class PrivateOllamaGateway:
             t_l1 = time.perf_counter()
             laya1_conf_pct = round(max(15.0, min(99.5, base_p1)), 1)
             note1 = sanitize_external_data(
-                f"Señal {det_bias} ({det_regime}) | Laya={forecast_prob*100:.1f}% vs Umbral={opt_thresh*100:.1f}% | "
-                f"Taker={taker_ratio*100:.1f}% | Vol5m={parkinson_vol*100:.3f}%."
+                f"Señal {det_bias} ({det_regime}/{qa_vol_reg}) | {qa_strategy} BS={qa_bs_prob*100:.1f}% "
+                f"VWAP={qa_vwap_atr:+.1f}ATR RSI={qa_rsi7:.0f} | Taker={taker_ratio*100:.1f}%."
             )
             lat1 = round(max(0.01, (time.perf_counter() - t_l1) * 1000.0), 3)
 
@@ -1281,9 +1292,11 @@ class PrivateOllamaGateway:
         )
         cio_system_prompt = (
             "Eres el Cerebro CIO Quant para Polymarket (POLY-BTC-5M). "
-            "Sintetiza `office_reports` (Laya-1 señal/flujo, Laya-2 microestructura L2 y vetos), `pattern_context` "
-            "(patrón de vela 5m, `win_rate_pct`, `wilson_lower_pct`, `judgment` evitando entradas si es TRAP_AVOID), "
-            "métricas CLOB (`spread_pct`, `imbalance`, `depth_usd`) y portafolio. "
+            "Sintetiza `office_reports` (Laya-1 señal/flujo, Laya-2 microestructura L2 y vetos), `quant_alpha` "
+            "(estrategia activa DISLOCATION_BS_ARB/HIGH_VOL_MOMENTUM/LOW_VOL_MEAN_REVERSION/LIQUIDITY_SWEEP_REVERSAL, "
+            "`bs_fair_prob_up`, `maker_edge_pct`, `recommended_exec_mode`, `vwap_dev_atr`, `rsi_7`, `vol_regime`), "
+            "`pattern_context` (`win_rate_pct`, `wilson_lower_pct`, `judgment` evitando entradas si es TRAP_AVOID), "
+            "métricas CLOB (`spread_pct`, `imbalance`, `depth_usd`) y portafolio. Solo propón BUY si el edge post-costos es positivo y no hay vetos. "
             + position_rule_prompt
             + "Devuelve SOLO JSON estricto con 4 strings: action ("
             + ("BUY|HOLD|SELL" if has_open_position else "BUY|HOLD")

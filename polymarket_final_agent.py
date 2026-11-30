@@ -13,6 +13,7 @@ import ollama_gateway
 from ollama_gateway import PrivateOllamaGateway, load_server_env
 from pattern_explorer import PatternExplorer
 from persistence_db import PolymarketSQLitePersistence
+from quant_strategies import evaluate_multi_strategy_alpha
 from rl_agent import LayaRLAgent
 from strategy_rules import STRATEGY_VERSION, build_bracket_order_plan, evaluate_bracket_exit
 
@@ -245,6 +246,9 @@ class PolymarketFinalAgentEngine:
         microprice: Optional[float] = None,
         clob_ofi_15s: Optional[float] = None,
         weighted_obi: Optional[float] = None,
+        strike_price: Optional[float] = None,
+        remaining_window_sec: int = 180,
+        pattern_ctx: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Paso 2 del Ciclo Obligatorio:
@@ -310,10 +314,25 @@ class PolymarketFinalAgentEngine:
         probs, _, _ = self.rl_agent.forward_actor(X_scaled)
         latest_conf = float(probs.flatten()[-1])
 
-        # Pronóstico direccional calibrado (UP y DOWN) incorporando Stoikov Microprice + OFI + Weighted OBI
+        # Pronóstico direccional calibrado (UP y DOWN) incorporando Stoikov Microprice + OFI + Weighted OBI + Quant Alpha
         micro_drift = float(microprice - float(poly_clob_prob)) if microprice is not None else 0.0
         ofi_val = float(np.clip(clob_ofi_15s, -1.0, 1.0)) if clob_ofi_15s is not None else 0.0
         w_obi_val = float(np.clip(weighted_obi, -1.0, 1.0)) if weighted_obi is not None else 0.0
+        slip_bps_val = float(self.risk_config.get("slippage_assumption_bps", 15.0))
+        quant_alpha = evaluate_multi_strategy_alpha(
+            closed_klines=closed_klines,
+            poly_clob_prob=float(poly_clob_prob),
+            clob_spread=float(clob_spread) if clob_spread is not None else 0.015,
+            remaining_window_sec=int(remaining_window_sec),
+            strike_price=strike_price,
+            microprice=microprice,
+            clob_ofi_15s=ofi_val,
+            weighted_obi=w_obi_val,
+            rl_vol_prob=latest_conf,
+            pattern_ctx=pattern_ctx,
+            slippage_bps=slip_bps_val,
+        )
+
         dir_signal = (
             (float(taker_ratio[-1]) - 0.50) * 1.8
             + np.sign(float(log_ret[-1])) * max(0.02, latest_conf - 0.48)
@@ -321,16 +340,33 @@ class PolymarketFinalAgentEngine:
             + ofi_val * 0.45
             + w_obi_val * 0.35
         )
+        qa_strat = str(quant_alpha.get("active_strategy", ""))
+        qa_dir = str(quant_alpha.get("signal_direction", "NEUTRAL"))
+        last_taker = float(taker_ratio[-1])
+        if qa_strat in ("LOW_VOL_MEAN_REVERSION", "LIQUIDITY_SWEEP_REVERSAL") and (0.35 < last_taker < 0.65):
+            if qa_dir == "UP" and dir_signal < 0.0:
+                dir_signal = abs(dir_signal) + 0.15
+            elif qa_dir == "DOWN" and dir_signal > 0.0:
+                dir_signal = -(abs(dir_signal) + 0.15)
+        elif qa_strat == "DISLOCATION_BS_ARB":
+            dir_signal += (float(quant_alpha.get("bs_fair_prob_up", poly_clob_prob)) - float(poly_clob_prob)) * 3.5
+
         btc_std = max(12.0, float(np.std(closes[-20:])))
         forecast_btc = round(float(closes[-1] + dir_signal * btc_std * 0.55), 2)
 
         dir_sign = 1.0 if dir_signal >= 0.0 else -1.0
+        bs_boost = (
+            (float(quant_alpha.get("bs_fair_prob_up", poly_clob_prob)) - float(poly_clob_prob)) * 0.35
+            if qa_strat == "DISLOCATION_BS_ARB"
+            else 0.0
+        )
         edge_prob = (
             dir_sign * max(0.0, latest_conf - 0.48) * 0.16
             + float(poly_momentum[-1]) * 0.30
             + micro_drift * 0.55
             + ofi_val * 0.014
             + w_obi_val * 0.010
+            + bs_boost
         )
         forecast_poly_prob = round(float(np.clip(poly_clob_prob + edge_prob, 0.03, 0.97)), 4)
 
@@ -456,6 +492,7 @@ class PolymarketFinalAgentEngine:
             "model_version": self.model_contract.get("model_version", "1.0.0"),
             "scaler_version": self.scaler_config.get("version", "1.0.0"),
             "indicators": indicators,
+            "quant_alpha": quant_alpha,
         }
 
     # =========================================================================
@@ -1200,7 +1237,7 @@ class PolymarketFinalAgentEngine:
                 resp = self._http_session.get(
                     f"{clob_base}/book",
                     params={"token_id": clean_tid},
-                    headers={"Accept": "application/json", "User-Agent": "Laya-Polymarket/1.8.0"},
+                    headers={"Accept": "application/json", "User-Agent": "Laya-Polymarket/2.1.0"},
                     timeout=2.0,
                 )
                 resp.raise_for_status()
@@ -1316,6 +1353,11 @@ class PolymarketFinalAgentEngine:
             token_id=token_id,
             order_usdc=default_req_usdc,
         )
+        pattern_ctx = self.pattern_explorer.analyze(
+            closed_klines=closed_klines,
+            clob_l2=clob_l2,
+            db_stats=self.db.get_pattern_summary(),
+        )
         step2_forecast = self.compute_contract_features_and_forecast(
             closed_klines=closed_klines,
             poly_clob_prob=clean_poly_prob,
@@ -1323,11 +1365,8 @@ class PolymarketFinalAgentEngine:
             microprice=clob_l2.get("microprice"),
             clob_ofi_15s=clob_l2.get("clob_ofi_15s"),
             weighted_obi=clob_l2.get("weighted_obi"),
-        )
-        pattern_ctx = self.pattern_explorer.analyze(
-            closed_klines=closed_klines,
-            clob_l2=clob_l2,
-            db_stats=self.db.get_pattern_summary(),
+            remaining_window_sec=effective_rem_sec,
+            pattern_ctx=pattern_ctx,
         )
         self.last_pattern_context = pattern_ctx
         if (
@@ -1376,6 +1415,7 @@ class PolymarketFinalAgentEngine:
             "position_side": cur_pos_side,
             "clob_l2": clob_l2,
             "indicators": step2_forecast["indicators"],
+            "quant_alpha": step2_forecast.get("quant_alpha", {}),
             "pattern_context": {
                 "active_pattern": pattern_ctx["active_pattern"],
                 "pattern_label": pattern_ctx["pattern_label"],
@@ -1607,6 +1647,7 @@ class PolymarketFinalAgentEngine:
             "trade_plan": trade_plan,
             "strategy_version": STRATEGY_VERSION,
             "agent_weights": dict(self.agent_weights),
+            "quant_alpha": step2_forecast.get("quant_alpha", {}),
             "pattern_explorer": pattern_ctx,
             "window_timing": window_timing,
             "state": new_state,
@@ -1880,6 +1921,19 @@ class PolymarketFinalAgentEngine:
             "recent_decisions_live": self.db.get_recent_decisions(mode="LIVE", limit=15),
             "recent_paper_orders": self.db.get_recent_orders(limit=20),
             "portfolio_snapshots": self.db.get_snapshots(limit=40),
+            "quant_alpha": (
+                self.last_cycle_report.get("quant_alpha", {})
+                if isinstance(self.last_cycle_report, dict)
+                else evaluate_multi_strategy_alpha(
+                    closed_klines=raw_klines[:-1] if len(raw_klines) > 1 else raw_klines,
+                    poly_clob_prob=float(poly_clob_prob),
+                    clob_spread=float((book_metrics or {}).get("spread", 0.015)),
+                    remaining_window_sec=int(window_timing.get("remaining_sec", 180)),
+                    microprice=(book_metrics or {}).get("microprice"),
+                    clob_ofi_15s=float((book_metrics or {}).get("clob_ofi_15s", 0.0) or 0.0),
+                    weighted_obi=float((book_metrics or {}).get("weighted_obi", 0.0) or 0.0),
+                )
+            ),
             "pattern_explorer": (
                 self.last_pattern_context
                 if isinstance(self.last_pattern_context, dict)
