@@ -1437,6 +1437,152 @@ class TestPolymarketFinalProjectRubric(unittest.TestCase):
         self.assertTrue(e2e["immutable_chain_verification"]["valid"])
         self.assertGreaterEqual(e2e["immutable_chain_verification"]["total_entries"], 4)
 
+    def test_23_quant_strategies_black_scholes_regime_and_patterns(self):
+        """Estrategias Cuantitativas v2.1: Black-Scholes digital, causalidad VWAP/RSI7, 4 playbooks, patrones y retención a expiración."""
+        from quant_strategies import (
+            black_scholes_binary_prob,
+            compute_btc_microstructure_indicators,
+            evaluate_multi_strategy_alpha,
+        )
+        from pattern_explorer import classify_candle_pattern
+        from strategy_rules import evaluate_breakeven_trailing_exit
+
+        # 1. Black-Scholes Digital Option monotonicity & gamma-pin
+        bs_up = black_scholes_binary_prob(spot_price=90200.0, strike_price=90000.0, remaining_sec=180, sigma_5m=0.0012)
+        bs_dn = black_scholes_binary_prob(spot_price=89800.0, strike_price=90000.0, remaining_sec=180, sigma_5m=0.0012)
+        bs_pin = black_scholes_binary_prob(spot_price=90005.0, strike_price=90000.0, remaining_sec=50, sigma_5m=0.0012)
+        self.assertGreater(bs_up["bs_prob_up"], 0.65)
+        self.assertLess(bs_dn["bs_prob_up"], 0.35)
+        self.assertTrue(bs_pin["gamma_risk"])
+
+        # 2. Causalidad estricta sin look-ahead en compute_btc_microstructure_indicators
+        pref_a = compute_btc_microstructure_indicators(self.sample_klines[:40])
+        mutated = [list(r) for r in self.sample_klines[:60]]
+        for idx in range(40, 60):
+            mutated[idx][4] = str(float(mutated[idx][4]) + 1500.0)
+        pref_b = compute_btc_microstructure_indicators(mutated[:40])
+        self.assertEqual(pref_a, pref_b)
+
+        # 3. Playbooks: DISLOCATION_BS_ARB, HIGH_VOL_MOMENTUM, LOW_VOL_MEAN_REVERSION, LIQUIDITY_SWEEP_REVERSAL
+        base_ts = int(self.sample_klines[-1][0])
+        # a) Dislocation BS Arb
+        qa_disloc = evaluate_multi_strategy_alpha(
+            closed_klines=self.sample_klines[-40:],
+            poly_clob_prob=0.50,
+            strike_price=float(self.sample_klines[-2][4]) - 220.0,
+            remaining_window_sec=180,
+        )
+        self.assertEqual(qa_disloc["active_strategy"], "DISLOCATION_BS_ARB")
+        self.assertEqual(qa_disloc["signal_direction"], "UP")
+        self.assertGreater(qa_disloc["maker_edge_pct"], 0.0)
+
+        # b) Liquidity Sweep Reversal (Bear Sweep)
+        sweep_bars = []
+        px = 90000.0
+        for i in range(25):
+            o = px
+            c = px + 8.0
+            h = c + 4.0
+            l = o - 4.0
+            sweep_bars.append([base_ts + i * 300_000, o, h, l, c, 100.0, base_ts + i * 300_000 + 299_999, 0, 10, 50.0, 0, 0])
+            px = c
+        prev_hi = max(b[2] for b in sweep_bars[-6:])
+        # Última vela barre prev_hi con mecha superior ~44% (0.38 <= wick < 0.55) y cierra debajo de prev_hi
+        sweep_bars.append([base_ts + 25 * 300_000, prev_hi - 20.0, prev_hi + 12.0, prev_hi - 22.0, prev_hi - 3.0, 140.0, base_ts + 25 * 300_000 + 299_999, 0, 10, 62.0, 0, 0])
+        pat_sweep = classify_candle_pattern(sweep_bars)
+        self.assertEqual(pat_sweep["pattern_code"], "LIQUIDITY_SWEEP_REVERSAL")
+        self.assertEqual(pat_sweep["direction_bias"], "DOWN")
+        qa_sweep = evaluate_multi_strategy_alpha(
+            closed_klines=sweep_bars,
+            poly_clob_prob=0.50,
+            strike_price=prev_hi - 3.0,
+            remaining_window_sec=180,
+        )
+        self.assertEqual(qa_sweep["active_strategy"], "LIQUIDITY_SWEEP_REVERSAL")
+        self.assertEqual(qa_sweep["signal_direction"], "DOWN")
+
+        # c) High Vol Momentum
+        mom_bars = []
+        px = 90000.0
+        for i in range(30):
+            step = 5.0 if i < 25 else 75.0
+            o = px
+            c = px + step
+            h = c + (2.0 if i < 25 else 15.0)
+            l = o - (2.0 if i < 25 else 5.0)
+            tb = 52.0 if i < 25 else 130.0
+            vol = 100.0 if i < 25 else 180.0
+            mom_bars.append([base_ts + i * 300_000, o, h, l, c, vol, base_ts + i * 300_000 + 299_999, 0, 10, tb, 0, 0])
+            px = c
+        qa_mom = evaluate_multi_strategy_alpha(
+            closed_klines=mom_bars,
+            poly_clob_prob=0.50,
+            strike_price=px,
+            remaining_window_sec=180,
+        )
+        self.assertEqual(qa_mom["active_strategy"], "HIGH_VOL_MOMENTUM")
+        self.assertEqual(qa_mom["signal_direction"], "UP")
+
+        # d) Low Vol Mean Reversion (flujo calmado en sobrecompra extrema VWAP + RSI7)
+        mr_bars = []
+        px = 90000.0
+        for i in range(28):
+            step = 1.0 if i < 22 else 22.0
+            o = px
+            c = px + step
+            mr_bars.append([base_ts + i * 300_000, o, c + 3.0, o - 3.0, c, 100.0, base_ts + i * 300_000 + 299_999, 0, 10, 50.0, 0, 0])
+            px = c
+        qa_mr = evaluate_multi_strategy_alpha(
+            closed_klines=mr_bars,
+            poly_clob_prob=0.50,
+            strike_price=px,
+            remaining_window_sec=180,
+        )
+        self.assertEqual(qa_mr["active_strategy"], "LOW_VOL_MEAN_REVERSION")
+        self.assertEqual(qa_mr["signal_direction"], "DOWN")
+
+        # e) Engulfing Flow Breakout pattern
+        eng_bars = list(sweep_bars[:-1])
+        # Hacer la barra previa bajista con cuerpo de 10 y la última alcista envolvente con cuerpo de 30 y flujo comprador
+        po = eng_bars[-1][4]
+        eng_bars.append([base_ts + 25 * 300_000, po, po + 2.0, po - 12.0, po - 10.0, 100.0, base_ts + 25 * 300_000 + 299_999, 0, 10, 46.0, 0, 0])
+        eng_bars.append([base_ts + 26 * 300_000, po - 10.0, po + 22.0, po - 11.0, po + 20.0, 180.0, base_ts + 26 * 300_000 + 299_999, 0, 10, 125.0, 0, 0])
+        pat_eng = classify_candle_pattern(eng_bars)
+        self.assertEqual(pat_eng["pattern_code"], "ENGULFING_FLOW_BREAKOUT")
+        self.assertEqual(pat_eng["direction_bias"], "UP")
+
+        # 4. Smart Hold-to-Expiry & Breakeven Lock en strategy_rules
+        hold_res = evaluate_breakeven_trailing_exit(
+            entry_prob=0.50, current_mark_prob=0.58, peak_roi_pct=16.0,
+            elapsed_sec=140.0, remaining_window_sec=45, bs_fair_prob=0.88,
+        )
+        self.assertFalse(hold_res["should_exit"])
+        self.assertEqual(hold_res["exit_reason"], "HOLD_TO_EXPIRY")
+
+        be_res = evaluate_breakeven_trailing_exit(
+            entry_prob=0.50, current_mark_prob=0.504, peak_roi_pct=9.5,
+            elapsed_sec=60.0, remaining_window_sec=150, bs_fair_prob=0.55,
+        )
+        self.assertTrue(be_res["should_exit"])
+        self.assertEqual(be_res["exit_reason"], "BREAKEVEN_LOCK")
+
+        # 5. Propagación end-to-end de quant_alpha en ciclo de 7 pasos
+        self.engine.reset_paper_capital(clear_live_history=True)
+        self.engine.set_human_control("START")
+        last_close_sec = int(self.sample_klines[-2][6]) // 1000
+        rep_qa = self.engine.run_mandatory_7step_cycle(
+            raw_klines=self.sample_klines,
+            poly_clob_prob=0.52,
+            mode="TEST_QUANT_ALPHA",
+            now_utc_sec=last_close_sec + 10,
+            remaining_window_sec=180,
+        )
+        self.assertTrue(rep_qa["ok"])
+        self.assertIn("quant_alpha", rep_qa)
+        self.assertIn("active_strategy", rep_qa["quant_alpha"])
+        self.assertIn("bs_fair_prob_up", rep_qa["quant_alpha"])
+        self.engine.reset_paper_capital(clear_live_history=True)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
