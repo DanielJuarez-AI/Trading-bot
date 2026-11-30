@@ -1,14 +1,40 @@
 {
   "bankroll_usd": 1000.0,
-  "active_bet": null,
+  "active_bet": {
+    "bet_id": "LIVE-001",
+    "market": "Will Bitcoin dip to $50,000 by December 31, 2026?",
+    "opened_at": "16:20:04",
+    "opened_ts": 1796077204.1259067,
+    "duration_sec": 300,
+    "remaining_sec": 300,
+    "entry_btc_price": 59209.38,
+    "current_btc_price": 59209.38,
+    "entry_ask_price": 0.3386,
+    "current_bid_price": 0.3386,
+    "shares": 241.41,
+    "fee_usd": 0.07,
+    "market_value_usd": 81.74,
+    "entry_poly_prob_pct": 33.86,
+    "current_poly_prob_pct": 33.86,
+    "laya_prob_pct": 36.67,
+    "confidence_pct": 92.2,
+    "target_vol_pct": 0.1423,
+    "current_vol_pct": 0.3436,
+    "kelly_pct": 8.0,
+    "stake_usd": 81.74,
+    "floating_roi_pct": 0.0,
+    "floating_pnl_usd": -0.07,
+    "is_winning_now": true,
+    "trigger": "AUTO_AGENTES_RL"
+  },
   "live_trades_log": [],
   "equity_history": [
     {
-      "time": "14:44:21",
+      "time": "16:15:13",
       "bankroll": 1000.0
     }
   ],
   "wins": 0,
   "losses": 0,
-  "bet_counter": 0
+  "bet_counter": 1
 }
