@@ -43,20 +43,6 @@ flowchart LR
 Diagramas detallados de capas y secuencia completa en **[`docs/ARQUITECTURA_Y_FLUJO.md`](./docs/ARQUITECTURA_Y_FLUJO.md)**.
 
 ---
-
-## 📋 Cumplimiento de la Rúbrica (100 / 100 Puntos — Nivel 4)
-
-| # | Criterio | Peso | Evidencia Verificable en el Repositorio |
-| :-: | :--- | :-: | :--- |
-| **1** | **App: FrontEnd y BackEnd** | **20** | Separación FrontEnd ([`index.html`](./index.html), [`frontend/src/react/`](./frontend/src/react/)) / BackEnd-Gateway ([`server.py`](./server.py), [`ollama_gateway.py`](./ollama_gateway.py)) / Broker Paper ([`paper_trading_sim.py`](./paper_trading_sim.py)); gráfico de **velas cerradas 5m OHLCV + EMA9** (`#candlesOhlcvCanvas`); WebSockets con reconexión + failover; claves solo en `.env` (`.gitignore`); **bitácora inmutable con cadena SHA-256** (`immutable_audit_log` + `/api/audit/verify_chain`); arranque 1 paso (`start.ps1`/`start.sh`) y CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)). |
-| **2** | **Consideraciones financieras** | **25** | Velas cerradas OHLCV 5m; indicadores microestructurales (`Parkinson`, `Garman-Klass`, `Realized Vol`, `VWAP`, `ATR14`, `RSI7`, `Stoikov Microprice`, `Weighted OBI`, `OFI 15s`) y valuación **Black-Scholes Digital (`Φ(d2)`)** en [`quant_strategies.py`](./quant_strategies.py); métricas completas post-costos (`Win Rate`, `Expectativa/trade`, `Profit Factor`, `Sharpe`, `Sortino`, `Calmar`, `Max Drawdown`) en [`strategy_rules.py`](./strategy_rules.py) y [`paper_trading_sim.py`](./paper_trading_sim.py); comisiones dinámicas Maker/Taker + spread + slippage; **SL/TP/Max-Hold/Breakeven definidos antes de entrar** (`BRACKET_OCO`); **Quarter-Kelly (`<= 1/2`)**; límites deterministas + Circuit Breaker (`3` pérdidas consecutivas → enfriamiento `5m`). |
-| **3** | **Aprendizaje (ML / DL) y predicciones** | **20** | Validación temporal Walk-Forward (`60% Train / 20% Val / 20% OOS Test`) sin fuga (`no_lookahead_verified=true`) en [`model_evaluation.py`](./model_evaluation.py) y [`notebooks/modelo_validacion_y_calibracion.ipynb`](./notebooks/modelo_validacion_y_calibracion.ipynb); compara líneas base (`Majority`, `Buy & Hold`) vs **ML clásico (`Logistic Regression L2`)** vs **DL (`Laya MLP-Lags24 + XGBoost Prior`)**; calibración Platt (`Brier`, `ECE`, bins), PnL OOS post-costos superando las líneas base (`+$728.80` ML / `+$682.06` DL vs `+$319.43` Buy & Hold) y análisis de resultados y limitaciones en [`docs/REPORTE_MODELO_ML_DL.md`](./docs/REPORTE_MODELO_ML_DL.md). |
-| **4** | **IA como cerebro de operaciones** | **15** | Agentes con rol único (`Laya-1`, `Laya-2`, `Laya-3`, `PatternExplorer`, `QuantAlpha v2.1`, `Cerebro CIO`); JSON Schema estricto (impidiendo `SELL` con `0` shares); riesgo determinista con veto absoluto + veto de EV negativo post-costos; timeout + backoff + abstención `HOLD`; reconstrucción completa punta a punta (`/api/audit/decision`); **pesos de agentes auditados en SQLite** (`agent_weight_audit`); **prompts versionados (`v2.0.0`)** + sanitización anti *prompt injection*. |
-| **5** | **Trading: Entry, Long y Short** | **20** | Tesis cuantitativa multi-régimen (`DISLOCATION_BS_ARB`, `LIQUIDITY_SWEEP_REVERSAL`, `HIGH_VOL_MOMENTUM`, `LOW_VOL_MEAN_REVERSION`) y reglas compartidas Backtest == Vivo en [`strategy_rules.py`](./strategy_rules.py) + [`quant_strategies.py`](./quant_strategies.py); reglas `LONG_UP` y `SHORT_DOWN_SYNTHETIC` simétricas (justificando formalmente por qué no se usa short con margen en mercados binarios); órdenes **Bracket/OCO** (`SL`, `TP`, `MAX_HOLD_TIME`, `INVALIDATION`, `BREAKEVEN_LOCK`, `HOLD_TO_EXPIRY`) selladas antes de ejecutar. |
-| | **TOTAL** | **100** | **22 pruebas automatizadas en `tests/test_rubric_verification.py` (`test_01` a `test_23`) + CI + 5 entregables completos** |
-
----
-
 ## 📦 Entregables Obligatorios
 
 1. **Repositorio Git, README, `.env.example` y CI que compila:** [`README.md`](./README.md), [`.env.example`](./.env.example), [`start.ps1`](./start.ps1), [`start.sh`](./start.sh), [`.github/workflows/ci.yml`](./.github/workflows/ci.yml).
@@ -85,31 +71,4 @@ Diagramas detallados de capas y secuencia completa en **[`docs/ARQUITECTURA_Y_FL
 | `POST /api/final_agent/llm_gateway` | `X-API-Key` | Gateway privado autenticado hacia Ollama local (rechaza claves inválidas con `HTTP 401`) |
 | `POST /api/final_agent/real_order_block` | Pública | Rechaza explícitamente órdenes reales (`REAL_ORDER_BLOCKED`) |
 
----
 
-## ✅ Lista de Verificación Pre-Entrega (8 / 8)
-
-- [x] Las claves no aparecen en el repositorio ni en el navegador (`.env` en `.gitignore`, `.env.example` limpio, validado en `test_02` y CI)
-- [x] La app rechaza el endpoint real (`allow_real_polymarket_orders=false`, `REAL_ORDER_BLOCKED`, validado en `test_03` y CI)
-- [x] Ninguna decisión usa la vela en curso ni datos futuros (`open_candle_discarded`, `no_lookahead_verified=true`, validado en `test_03`, `test_16`, `test_22`, `test_23`)
-- [x] Toda operación tiene SL, TP, tiempo máximo y tamaño calculado antes de entrar (`build_bracket_order_plan` sellado en `TRADE_PLAN`, validado en `test_21`)
-- [x] Las métricas incluyen comisiones y deslizamiento (`compute_financial_metrics`, `paper_trading_sim.py`, `model_evaluation.py`, validado en `test_21`, `test_22`)
-- [x] El modelo supera a una línea base fuera de muestra (`beats_baseline_oos=true` en `model_evaluation.py --check`, validado en `test_22`)
-- [x] La IA no puede enviar órdenes ni saltar el riesgo (`DeterministicRiskEngine`, `llm_can_modify_risk_limits=false`, validado en `test_05`, `test_06`)
-- [x] Cada decisión se puede reconstruir desde la bitácora (`reconstruct_decision_trace` + cadena SHA-256 `verify_audit_chain`, validado en `test_20`)
-
----
-
-## 🧪 Comandos de Verificación
-
-```bash
-# 1. Suite completa de pruebas (22 tests: test_01 a test_23)
-#    (Si Ollama no está corriendo en 127.0.0.1:11434, usar OLLAMA_STRICT_NATIVE=false)
-python -m unittest discover -s tests -p "test_*.py" -v
-
-# 2. Benchmark Walk-Forward OOS (ML clásico vs DL vs líneas base)
-python model_evaluation.py --check
-
-# 3. Regenerar evidencia punta a punta con sellos SHA-256
-python scripts/generate_rubric_evidence.py
-```
