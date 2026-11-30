@@ -1288,7 +1288,7 @@ class LayaDashboardHandler(BaseHTTPRequestHandler):
                     "openapi": "3.1.0",
                     "info": {
                         "title": "Laya Polymarket AI Financial Agent API",
-                        "version": "2.0.0",
+                        "version": "2.1.0",
                         "description": "API del Agente de IA Financiero para Polymarket BTC 5m (Ollama Local con Gateway Privado, Motor de Riesgo Determinista, Simulador Paper $50,000 USDC y Persistencia SQLite).",
                     },
                     "security_architecture": {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Laya AI v2.0.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
+  <title>Laya AI v2.1.0 vs. Polymarket BTC Up or Down 5m | Agente Financiero IA (60 FPS)</title>
   <script type="application/ld+json" id="polymarketSchemaJsonLd">
   {
     "@context": "https://schema.org",
@@ -241,11 +241,12 @@
     .poly-chart-card {
       min-width: 0;
       border-radius: 16px;
-      padding: 18px 20px 14px 20px;
+      padding: 18px 20px 16px 20px;
       position: relative;
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: flex-start;
+      gap: 10px;
       transition: background 0.2s, color 0.2s, border-color 0.2s;
     }
 
@@ -391,7 +392,8 @@
 
     .poly-canvas-wrap {
       position: relative;
-      height: 365px;
+      flex: 1;
+      min-height: 400px;
       width: 100%;
     }
 
@@ -1375,7 +1377,7 @@
       <div class="brand">
         <div class="btc-badge">&#8383;</div>
         <div>
-          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v2.0.0</span></h1>
+          <h1>BTC Up or Down 5m &bull; Polymarket Live <span class="version-pill">Laya AI v2.1.0</span></h1>
           <p id="windowSubtitle">Sincronizado en Tiempo Real (60 FPS) &bull; Ventana 5 Minutos</p>
         </div>
       </div>
@@ -1417,7 +1419,7 @@
 
     <!-- FILA 1: GRÁFICA POLYMARKET (IZQ) + TERMINAL UP / DOWN (DER) -->
     <section class="poly-workstation-grid">
-      <div class="poly-chart-card poly-light" id="polyChartCard">
+      <div class="poly-chart-card poly-dark" id="polyChartCard">
         <div>
           <div class="poly-header-exact">
             <div class="poly-prices-strip">
@@ -1468,8 +1470,7 @@
                 <span>Polymarket</span>
               </div>
 
-              <button class="poly-theme-toggle" id="btnPolyEmbedToggle" onclick="window.togglePolyOfficialEmbed()" title="Ver widget embed oficial de Polymarket">🔗 Embed</button>
-              <button class="poly-theme-toggle" id="btnPolyThemeToggle" onclick="window.togglePolyTheme()">🌙 Oscuro</button>
+              <button class="poly-theme-toggle" id="btnPolyThemeToggle" onclick="window.togglePolyTheme()">☀️ Claro Polymarket</button>
             </div>
           </div>
 
@@ -1489,7 +1490,7 @@
           aria-label="Polymarket prediction market: Bitcoin Up or Down - November 19, 9:25AM-9:30AM ET"
           itemscope
           itemtype="https://schema.org/WebPage"
-          style="position:relative;display:block;width:100%;margin:0">
+          style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0;width:100%;margin:0">
           <a
             id="polySchemaEventLink"
             href="https://polymarket.com/event/btc-updown-5m-1795098300"
@@ -1510,18 +1511,6 @@
               View full market &amp; trade on Polymarket
             </a>
           </figcaption>
-          <div id="polyOfficialEmbedBox" style="display:none;margin-top:10px;text-align:center;">
-            <iframe
-              id="polyOfficialEmbedIframe"
-              title="Bitcoin Up or Down - November 19, 9:25AM-9:30AM ET — Polymarket Prediction Market"
-              src="https://embed.polymarket.com/market?market=btc-updown-5m-1795098300&creator=danyel191&height=300"
-              width="400"
-              height="300"
-              frameborder="0"
-              allowtransparency="true"
-              style="border-radius:12px;border:1px solid rgba(148,163,184,0.3);max-width:100%;">
-            </iframe>
-          </div>
         </figure>
       </div>
 
@@ -1538,6 +1527,11 @@
         <div class="terminal-status-row">
           <span class="window-status-pill window-open" id="windowLockBadge">🟢 Habilitado</span>
           <span class="conf-pill" id="dual85Pill">Dual &gt;85%: En espera</span>
+        </div>
+
+        <div id="quantAlphaHudBar" style="font-size:0.71rem;color:#94a3b8;background:rgba(15,23,42,0.55);border:1px solid rgba(56,189,248,0.22);border-radius:8px;padding:5px 9px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span>📐 Quant Alpha: <strong id="quantAlphaStrategyLbl" style="color:#38bdf8;">CALIBRANDO</strong></span>
+          <span id="quantAlphaMetricsLbl">BS Fair: --¢ &bull; Edge Maker: --¢</span>
         </div>
 
         <div>
@@ -2203,9 +2197,14 @@
     let isLastMinuteLocked = false;
     let remainingWindowSec = 300;
     let autoOperatedWindowBucket = 0;
-    const MAX_AUTO_ENTRY_ASK_CENTS = 68;
+    const MAX_AUTO_ENTRY_ASK_CENTS = 58;
     const MIN_AUTO_ENTRY_ASK_CENTS = 38;
+    const MIN_WINDOW_ELAPSED_SEC = 25;
+    const MAX_WINDOW_ELAPSED_SEC = 120;
+    const MIN_LIVE_SIGNAL_CONF_PCT = 72.0;
     const LIVE_EXEC_THRESHOLD_PCT = 76.0;
+    let latestEntryWindowBlocked = false;
+    let latestSignalConfBlocked = false;
 
     // Buffers en tiempo real (últimos 60 puntos + motor continuo 60 FPS)
     const MAX_POINTS = 60;
@@ -2230,7 +2229,7 @@
     let hoverCanvasX = null;
     let hoverCanvasY = null;
     let buyersSellersChartInstance = null;
-    let polyThemeMode = 'light';
+    let polyThemeMode = 'dark';
     let currentBuyersPct = 50.0;
     let currentSellersPct = 50.0;
     let lastSyncBuyersPct = 50.0;
@@ -2421,7 +2420,7 @@
     const SL_GRACE_MIN_TICKS = 6;
     const MAX_CONSECUTIVE_LOSSES = 3;
     const STREAK_PAUSE_MS = 300000;
-    const MAX_SESSION_DRAWDOWN_PCT = 3.0;
+    const MAX_SESSION_DRAWDOWN_PCT = 0; // Desactivado: no detener apuestas por drawdown de sesión (-3%)
     let lastAutoCloseMs = 0;
     let lastAutoCloseWon = true;
     let autoTradesInWindowCount = 0;
@@ -2429,6 +2428,33 @@
     let lastLossDirInWindow = '';
     let lastLossWindowBucket = 0;
     let latestPatternBlocked = false;
+    let latestEvBlocked = false;
+    let liveBsProbUp = 0.50;
+    let liveMakerEdgeCents = 0.0;
+    let liveTakerEdgeCents = 0.0;
+    let latestQuantAlpha = null;
+    let latestFastSpotPrice = 0.0;
+    let latestFastSpotMs = 0;
+    let crossExchangeLeadUsd = 0.0;
+
+    function normCdf(x) {
+      const z = x / Math.SQRT2;
+      const t = 1.0 / (1.0 + 0.3275911 * Math.abs(z));
+      const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741, a4 = -1.453152027, a5 = 1.061405429;
+      const erf = 1.0 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-z * z);
+      return 0.5 * (1.0 + (z >= 0 ? erf : -erf));
+    }
+
+    function computeLiveBlackScholesUp(spot, strike, remSec, vol5mPct) {
+      if (!spot || !strike || spot <= 0 || strike <= 0) return 0.50;
+      if (remSec <= 0) return spot >= strike ? 0.99 : 0.01;
+      const sigma5m = Math.max(0.0005, (Number(vol5mPct) || 0.14) / 100.0);
+      const sigmaAnn = npClip(sigma5m * Math.sqrt(105120.0), 0.20, 1.80);
+      const tYears = Math.max(1.0, remSec) / 31536000.0;
+      const denom = sigmaAnn * Math.sqrt(tYears);
+      const d2 = (Math.log(spot / strike) - 0.5 * sigmaAnn * sigmaAnn * tYears) / Math.max(denom, 1e-8);
+      return +npClip(normCdf(d2), 0.01, 0.99).toFixed(4);
+    }
     let unifiedAgentStatus = 'RUNNING';
     let cioPermit = { action: 'HOLD', finalAction: 'HOLD', allowedSide: 'NEUTRAL', riskStatus: 'OK_HOLD', cycleNum: 0, updatedMs: 0 };
     let latestCioBlocked = true;
@@ -2534,23 +2560,6 @@
         if (rlChartInstance) rlChartInstance.resize();
         window.dispatchEvent(new Event('resize'));
       }, 30);
-    };
-
-    window.togglePolyOfficialEmbed = function() {
-      const box = document.getElementById('polyOfficialEmbedBox');
-      const iframe = document.getElementById('polyOfficialEmbedIframe');
-      const btn = document.getElementById('btnPolyEmbedToggle');
-      if (!box) return;
-      const show = box.style.display === 'none' || !box.style.display;
-      box.style.display = show ? 'block' : 'none';
-      if (btn) btn.textContent = show ? '✖ Ocultar Embed' : '🔗 Embed Polymarket';
-      if (show && iframe) {
-        const slug = activePolySlug || 'btc-updown-5m-1795098300';
-        const targetSrc = `https://embed.polymarket.com/market?market=${encodeURIComponent(slug)}&creator=danyel191&height=300`;
-        if (iframe.getAttribute('src') !== targetSrc) {
-          iframe.setAttribute('src', targetSrc);
-        }
-      }
     };
 
     window.togglePolyTheme = function() {
@@ -2711,11 +2720,15 @@
         if (typeof saved.circuitBreakerUntilMs === 'number' && isFinite(saved.circuitBreakerUntilMs)) {
           circuitBreakerUntilMs = Math.max(0, saved.circuitBreakerUntilMs);
         }
-        if (typeof saved.circuitBreakerTripped === 'boolean') {
+        if (MAX_SESSION_DRAWDOWN_PCT > 0 && typeof saved.circuitBreakerTripped === 'boolean') {
           circuitBreakerTripped = saved.circuitBreakerTripped;
+        } else if (MAX_SESSION_DRAWDOWN_PCT <= 0) {
+          circuitBreakerTripped = false;
         }
-        if (typeof saved.circuitBreakerReason === 'string') {
+        if (MAX_SESSION_DRAWDOWN_PCT > 0 && typeof saved.circuitBreakerReason === 'string') {
           circuitBreakerReason = saved.circuitBreakerReason;
+        } else if (MAX_SESSION_DRAWDOWN_PCT <= 0) {
+          circuitBreakerReason = '';
         }
         if (typeof saved.sessionPeakBankroll === 'number' && isFinite(saved.sessionPeakBankroll)) {
           sessionPeakBankroll = Math.max(virtualBankroll, saved.sessionPeakBankroll);
@@ -3187,6 +3200,8 @@
                 return;
               }
               lastPolyRtdsTickMs = nowMs;
+              latestFastSpotPrice = px;
+              latestFastSpotMs = nowMs;
               if (currentOracle === 'polymarket_rtds') {
                 onNewRealtimeTick(px, isChainlink ? 'POLY-RTDS' : 'POLY-BIN');
               }
@@ -3221,6 +3236,8 @@
             const p = parseFloat(msg.price);
             if (!isNaN(p) && p > 1000) {
               const rtdsSilent = (Date.now() - lastPolyRtdsTickMs) > 6000;
+              latestFastSpotPrice = p;
+              latestFastSpotMs = Date.now();
               if (currentOracle === 'coinbase') {
                 onNewRealtimeTick(p, 'COINBASE-USD');
               } else if (currentOracle === 'polymarket_rtds' && rtdsSilent) {
@@ -3379,11 +3396,11 @@
       // Factor de tiempo restante τ = max(5s, remainingWindowSec) / 300s
       const tauFrac = Math.max(5.0, remainingWindowSec) / 300.0;
 
-      // Confianza calibrada de Laya (distancia ajustada por √τ + ruido intrabarra)
+      // Confianza calibrada de Laya (sin sesgo inicial artificial: zSignal=0 => 50%)
       const denomSigma = Math.max(4.0, tickStd * 2.2 * Math.sqrt(Math.max(0.20, tauFrac)));
       const zSignal = Math.abs(layaPredictedPrice - priceToBeat) / denomSigma;
-      const rawConf = 1.0 / (1.0 + Math.exp(-(0.35 + 1.15 * zSignal)));
-      layaConfidence = Math.min(0.965, Math.max(0.51, rawConf));
+      const rawConf = 1.0 / (1.0 + Math.exp(-(1.25 * zSignal)));
+      layaConfidence = Math.min(0.965, Math.max(0.50, rawConf));
       layaBoolean = layaConfidence >= layaOptimalThreshold;
 
       // Cuotas dinámicas Up ¢ / Down ¢: priorizar cotización real CLOB API/WS, fallback sintético con τ
@@ -3451,8 +3468,15 @@
       }
       const streakPauseRemSec = Math.max(0, Math.ceil((circuitBreakerUntilMs - nowAtomicCb) / 1000));
       const circuitBreakerActive = circuitBreakerTripped || streakPauseRemSec > 0;
-      const cioExplicitSellVeto = (cioPermit.action === 'SELL');
-      const cioBlocked = cioExplicitSellVeto;
+      const windowElapsedSec = Math.max(0, 300 - remainingWindowSec);
+      const inOptimalEntryWindow = (windowElapsedSec >= MIN_WINDOW_ELAPSED_SEC) && (windowElapsedSec <= MAX_WINDOW_ELAPSED_SEC);
+      latestEntryWindowBlocked = !inOptimalEntryWindow;
+      const cioFresh = (cioPermit.updatedMs > 0) && ((Date.now() - cioPermit.updatedMs) <= 360000);
+      const cioApprovesBuy = cioFresh && (cioPermit.action === 'BUY');
+      const cioSideAligned = (cioPermit.allowedSide === 'UP' || cioPermit.allowedSide === 'DOWN')
+        ? (cioPermit.allowedSide === layaTrend)
+        : false;
+      const cioBlocked = !cioApprovesBuy || !cioSideAligned;
       latestCioBlocked = cioBlocked;
       const pilotEnabled = (unifiedAgentStatus === 'RUNNING') && !circuitBreakerActive;
 
@@ -3466,15 +3490,37 @@
       }
       point2RiskConfPct = +rawP2.toFixed(1);
       mlpConfPct = +(npClip(lastSyncCalibPct, 0.0, 99.5)).toFixed(1);
+      const liveSignalConfPct = +(layaConfidence * 100.0).toFixed(1);
+      const signalConfOk = liveSignalConfPct >= MIN_LIVE_SIGNAL_CONF_PCT;
+      latestSignalConfBlocked = !signalConfOk;
 
-      dual85Passed = (point1ModelConfPct >= LIVE_EXEC_THRESHOLD_PCT) && (point2RiskConfPct >= LIVE_EXEC_THRESHOLD_PCT) && (mlpConfPct >= 85.0);
+      // Fair Value Black-Scholes Digital en Vivo + Lead-Lag Coinbase/RTDS + Filtro de Esperanza Matemática (EV)
+      crossExchangeLeadUsd = (latestFastSpotMs > 0 && (Date.now() - latestFastSpotMs) < 3000 && liveSpotPrice > 1000)
+        ? +(latestFastSpotPrice - liveSpotPrice).toFixed(2)
+        : 0.0;
+      const bsSpotUsed = (latestFastSpotMs > 0 && (Date.now() - latestFastSpotMs) < 3000 && latestFastSpotPrice > 1000)
+        ? (0.60 * liveSpotPrice + 0.40 * latestFastSpotPrice)
+        : liveSpotPrice;
+      liveBsProbUp = computeLiveBlackScholesUp(bsSpotUsed, priceToBeat, remainingWindowSec, lastSyncVol5mPct);
+      const bsFairForTrend = layaTrend === 'UP' ? liveBsProbUp : (1.0 - liveBsProbUp);
+      liveMakerEdgeCents = +((bsFairForTrend - askProbEst) * 100.0).toFixed(2);
+      const liveTakerFeeCents = +(0.05 * askProbEst * (1.0 - askProbEst) * 100.0).toFixed(2);
+      liveTakerEdgeCents = +(liveMakerEdgeCents - liveTakerFeeCents).toFixed(2);
+      const evOk = (liveMakerEdgeCents >= 1.5) || (Math.abs(liveBsProbUp - (currentUpCents / 100.0)) >= 0.035 && liveMakerEdgeCents >= 0.8);
+      latestEvBlocked = !evOk;
 
-      // Re-consulta automática al CIO en segundo plano cuando las 4 barras pasan pero el CIO aún no estaba en BUY
+      dual85Passed = (point1ModelConfPct >= LIVE_EXEC_THRESHOLD_PCT)
+        && (point2RiskConfPct >= LIVE_EXEC_THRESHOLD_PCT)
+        && (mlpConfPct >= 85.0)
+        && signalConfOk
+        && evOk;
+
+      // Re-consulta automática al CIO en segundo plano cuando hay señal real en ventana óptima pero el CIO aún no aprueba BUY alineado
       if (
         pilotEnabled
         && dual85Passed
-        && cioPermit.action !== 'BUY'
-        && cioPermit.updatedMs > 0
+        && inOptimalEntryWindow
+        && cioBlocked
         && !isLastMinuteLocked
         && !patternBlocked
         && hasLiveClobQuote
@@ -3507,7 +3553,7 @@
           && poBidProb > 0.001
           && poBidProb < poAskProb;
 
-        if (isLastMinuteLocked || po.window_bucket !== currentWindowStartBucket || poAgeMs > 18000 || layaTrend !== po.direction || !dual85Passed || patternBlocked || cioBlocked || !pilotEnabled) {
+        if (isLastMinuteLocked || po.window_bucket !== currentWindowStartBucket || poAgeMs > 18000 || layaTrend !== po.direction || !dual85Passed || patternBlocked || cioBlocked || !pilotEnabled || !inOptimalEntryWindow || latestEvBlocked) {
           pendingEntryOrder = null;
         } else if (poValidLive && poAskProb <= po.limit_prob) {
           pendingEntryOrder = null;
@@ -3535,7 +3581,7 @@
       const underWindowTradeCap = autoTradesInWindowCount < MAX_AUTO_TRADES_PER_WINDOW;
       const blockedSameDirAfterLoss = (lastLossWindowBucket === currentWindowStartBucket) && (lastLossDirInWindow === layaTrend);
       const canEnterWindow = underWindowTradeCap && !blockedSameDirAfterLoss && cooldownOk;
-      if (pilotEnabled && !cioBlocked && !isLastMinuteLocked && hasLiveClobQuote && !spreadTooWide && minBidLiquidityOk && dual85Passed && !patternBlocked && !activeVirtualBet && !pendingEntryOrder && currentWindowStartBucket !== 0 && canEnterWindow && !oddsOutOfBounds && !lastSyncBookToxic && !inGammaPinZone && virtualBankroll >= 1.0) {
+      if (pilotEnabled && !cioBlocked && !isLastMinuteLocked && inOptimalEntryWindow && !latestEvBlocked && hasLiveClobQuote && !spreadTooWide && minBidLiquidityOk && dual85Passed && !patternBlocked && !activeVirtualBet && !pendingEntryOrder && currentWindowStartBucket !== 0 && canEnterWindow && !oddsOutOfBounds && !lastSyncBookToxic && !inGammaPinZone && virtualBankroll >= 1.0) {
         autoOperatedWindowBucket = currentWindowStartBucket;
         openVirtualBet('kelly');
       }
@@ -3590,7 +3636,7 @@
           LOSS_REVERSAL_MIN_TICKS,
           Number(lastLossCloseTicks) || LOSS_REVERSAL_MIN_TICKS
         );
-        const catastrophicSlPct = Math.max(20.0, effStopLossPct * 1.6);
+        const catastrophicSlPct = Math.max(14.0, effStopLossPct * 1.35);
         const slGracePassed = (holdSec >= SL_GRACE_SEC) && (ticksHeld >= SL_GRACE_MIN_TICKS);
         const graceNote = !slGracePassed
           ? ` (Gracia SL ${Math.ceil(Math.max(0, SL_GRACE_SEC - holdSec))}s)`
@@ -3601,22 +3647,29 @@
 
         if (holdSec >= 1.0 && sameContractLive) {
           let autoEarlyCloseReason = '';
+          const bsFairForBet = b.direction === 'UP' ? liveBsProbUp : (1.0 - liveBsProbUp);
+          const smartHoldToExpiry = (remainingWindowSec <= 65 && b.winning_now && bsFairForBet >= 0.84 && froi >= 6.0);
           if ((slGracePassed && froi <= -effStopLossPct) || froi <= -catastrophicSlPct) {
             autoEarlyCloseReason = (froi <= -catastrophicSlPct && !slGracePassed)
               ? `STOP-LOSS EMERGENCIA (-${catastrophicSlPct.toFixed(0)}%)`
               : `STOP-LOSS (-${effStopLossPct.toFixed(1)}%)`;
+          } else if (smartHoldToExpiry) {
+            evalStateLabel = 'HOLD-TO-EXPIRY ($1.00)';
+            evalReasonText = `Retención inteligente a expiración: BS Fair ${(bsFairForBet * 100).toFixed(1)}% >= 84% (${remainingWindowSec}s) evita fee Taker de salida.`;
           } else if (froi >= effTakeProfitPct) {
             autoEarlyCloseReason = `TAKE-PROFIT (+${effTakeProfitPct.toFixed(1)}%)`;
           } else if (ticksHeld >= LOSS_REVERSAL_MIN_TICKS && holdSec >= 10.0 && layaTrend !== b.direction && froi <= -Math.min(6.5, effStopLossPct * 0.6)) {
             autoEarlyCloseReason = 'STOP REVERSIÓN IA';
           } else if (remainingWindowSec <= 45 && !b.winning_now && froi <= -Math.min(5.0, effStopLossPct * 0.5)) {
             autoEarlyCloseReason = 'STOP PROTECCIÓN <45s';
+          } else if ((b.peak_roi || 0) >= 8.0 && froi <= 1.0 && froi >= -1.5 && holdSec >= 10.0) {
+            autoEarlyCloseReason = 'BREAKEVEN LOCK IA (+1%)';
           } else if (
             ticksHeld >= symmetricHoldTicks
             && holdSec >= 10.0
-            && (b.peak_roi || 0) >= Math.max(3.0, effTakeProfitPct * 0.65)
+            && (b.peak_roi || 0) >= Math.max(10.0, effTakeProfitPct * 0.85)
             && fpnl > 0
-            && froi <= (b.peak_roi || 0) * 0.65
+            && froi <= (b.peak_roi || 0) * 0.70
           ) {
             autoEarlyCloseReason = 'TRAILING PROFIT IA';
           } else if (
@@ -3968,8 +4021,17 @@
         } else if (mlpConfPct < 85.0) {
           d85El.textContent = `Veto MLP (${mlpConfPct.toFixed(1)}% < 85%)`;
           d85El.className = 'conf-pill';
+        } else if (latestEntryWindowBlocked) {
+          d85El.textContent = `Ventana ${Math.max(0, 300 - remainingWindowSec)}s (óptima ${MIN_WINDOW_ELAPSED_SEC}–${MAX_WINDOW_ELAPSED_SEC}s)`;
+          d85El.className = 'conf-pill';
+        } else if (latestSignalConfBlocked) {
+          d85El.textContent = `Señal < ${MIN_LIVE_SIGNAL_CONF_PCT}%`;
+          d85El.className = 'conf-pill';
+        } else if (latestEvBlocked) {
+          d85El.textContent = `Veto EV (${liveMakerEdgeCents >= 0 ? '+' : ''}${liveMakerEdgeCents.toFixed(1)}¢)`;
+          d85El.className = 'conf-pill';
         } else if (latestCioBlocked) {
-          d85El.textContent = `Veto CIO (${cioPermit.action || 'HOLD'})`;
+          d85El.textContent = `Veto CIO (${cioPermit.action || 'HOLD'} • ${cioPermit.allowedSide || 'NEUTRAL'})`;
           d85El.className = 'conf-pill';
         } else if (latestPatternBlocked) {
           d85El.textContent = `Dual >85%: Veto Patrón (CHOP/TRAMPA)`;
@@ -3995,6 +4057,23 @@
         } else {
           lockBadge.textContent = `🟢 Habilitado (${remainingWindowSec}s)`;
           lockBadge.className = 'window-status-pill window-open';
+        }
+      }
+
+      const qaStratEl = document.getElementById('quantAlphaStrategyLbl');
+      const qaMetEl = document.getElementById('quantAlphaMetricsLbl');
+      if (qaStratEl || qaMetEl) {
+        const qa = latestQuantAlpha || {};
+        const qaName = String(qa.active_strategy || 'BLACK_SCHOLES_LIVE');
+        const qaReg = String(qa.vol_regime || '').replace('_REGIME', '').replace('_TREND', '').replace('_RANGE', '');
+        const bsDirCents = Math.round((layaTrend === 'UP' ? liveBsProbUp : (1.0 - liveBsProbUp)) * 100);
+        const curAskCents = Math.round(layaTrend === 'UP' ? (realUpBestAskCents || currentUpCents) : (realDownBestAskCents || currentDownCents));
+        if (qaStratEl) {
+          qaStratEl.textContent = qaReg ? `${qaName} (${qaReg})` : qaName;
+          qaStratEl.style.color = liveMakerEdgeCents >= 1.5 ? '#34d399' : (liveMakerEdgeCents < 0 ? '#f87171' : '#38bdf8');
+        }
+        if (qaMetEl) {
+          qaMetEl.textContent = `BS Fair: ${bsDirCents}¢ vs Ask ${curAskCents}¢ • Edge Maker: ${liveMakerEdgeCents >= 0 ? '+' : ''}${liveMakerEdgeCents.toFixed(1)}¢`;
         }
       }
 
@@ -4408,6 +4487,9 @@
       if (stakeMode === 'kelly' && (
         unifiedAgentStatus !== 'RUNNING'
         || latestCioBlocked
+        || latestEntryWindowBlocked
+        || latestSignalConfBlocked
+        || latestEvBlocked
         || circuitBreakerTripped
         || (circuitBreakerUntilMs > getAtomicNowMs())
         || !dual85Passed
@@ -4491,7 +4573,7 @@
       }
 
       const tokenForDir = dir === 'UP' ? activeUpTokenId : activeDownTokenId;
-      const highConvictionTaker = (spreadProb <= 0.015) && dual85Passed;
+      const highConvictionTaker = (liveTakerEdgeCents >= 2.0) && (spreadProb <= 0.010) && (askCents <= 54) && dual85Passed;
 
       if (stakeMode === 'kelly' && !highConvictionTaker) {
         // Prioridad Maker: coloca orden límite dentro del spread o en Best Bid ($0 fee)
@@ -4633,7 +4715,7 @@
           lastLossWindowBucket = b.window_bucket || currentWindowStartBucket;
         }
 
-        if (sessionDdPct >= MAX_SESSION_DRAWDOWN_PCT) {
+        if (MAX_SESSION_DRAWDOWN_PCT > 0 && sessionDdPct >= MAX_SESSION_DRAWDOWN_PCT) {
           circuitBreakerTripped = true;
           circuitBreakerReason = `Drawdown de sesión -${sessionDdPct.toFixed(2)}% >= -${MAX_SESSION_DRAWDOWN_PCT.toFixed(1)}%`;
           pendingEntryOrder = null;
@@ -6026,8 +6108,10 @@
       topologyEdges.forEach(([a, b, c]) => { edgeCurveLookup[`${a}->${b}`] = c; });
 
       const activePhotons = [];
+      const activeRipples = [];
       const nodeFlash = new Array(8).fill(0);
       const lastThrottleMap = {};
+      let lastSkyFrameMs = performance.now();
 
       window.emitConstellationPacket = function(fromNode, toNode, label, color = '#38bdf8', speed = 0.024) {
         if (fromNode < 0 || fromNode > 7 || toNode < 0 || toNode > 7) return;
@@ -6134,10 +6218,13 @@
         };
       }
 
-      function animateConstellation() {
+      function animateConstellation(nowMs) {
         const w = skyCanvas.width;
         const h = skyCanvas.height;
-        const time = performance.now() * 0.0025;
+        const nowPerf = typeof nowMs === 'number' ? nowMs : performance.now();
+        const dtSec = Math.min(0.05, Math.max(0.004, (nowPerf - lastSkyFrameMs) / 1000.0));
+        lastSkyFrameMs = nowPerf;
+        const time = nowPerf * 0.0025;
 
         skyCtx.clearRect(0, 0, w, h);
 
@@ -6168,7 +6255,7 @@
           skyCtx.restore();
         });
 
-        // Avanzar y renderizar únicamente paquetes disparados por eventos reales en vivo
+        // Avanzar y renderizar pulsos de luz fluidos sin etiquetas sobre los rayos
         for (let idx = activePhotons.length - 1; idx >= 0; idx--) {
           const p = activePhotons[idx];
           const sA = stars[p.from];
@@ -6182,54 +6269,79 @@
             y: (sA.y + sB.y) * 0.5 + p.curveOffset
           };
 
-          p.t += p.speed;
+          p.t += (p.speed * 56.0) * dtSec;
           if (p.t >= 1.0) {
             nodeFlash[p.to] = 1.0;
+            if (activeRipples.length < 24) {
+              activeRipples.push({ node: p.to, color: p.color, progress: 0.0 });
+            }
             activePhotons.splice(idx, 1);
             continue;
           }
 
-          for (let k = 0; k < 8; k++) {
-            const tk = Math.max(0, p.t - k * 0.012);
-            const pt = bezierPt(sA, ctrl, sB, tk);
-            skyCtx.fillStyle = p.color;
-            skyCtx.globalAlpha = (1 - k / 8) * 0.78;
-            skyCtx.beginPath();
-            skyCtx.arc(pt.x, pt.y, Math.max(1.2, 3.8 * (1 - k / 8)), 0, Math.PI * 2);
-            skyCtx.fill();
-          }
-          skyCtx.globalAlpha = 1.0;
+          const easeT = p.t < 0.5
+            ? 2 * p.t * p.t
+            : 1 - Math.pow(-2 * p.t + 2, 2) / 2;
+          const tailT = Math.max(0.0, easeT - 0.24);
+          const head = bezierPt(sA, ctrl, sB, easeT);
+          const tail = bezierPt(sA, ctrl, sB, tailT);
 
-          const head = bezierPt(sA, ctrl, sB, p.t);
-          skyCtx.fillStyle = '#ffffff';
+          // Estela continua luminosa a lo largo de la curva Bézier
+          skyCtx.save();
+          const pulseGrad = skyCtx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+          pulseGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0)');
+          pulseGrad.addColorStop(0.55, p.color);
+          pulseGrad.addColorStop(1.0, '#ffffff');
+          skyCtx.strokeStyle = pulseGrad;
+          skyCtx.lineWidth = 2.8;
+          skyCtx.lineCap = 'round';
+          skyCtx.shadowColor = p.color;
+          skyCtx.shadowBlur = 12;
           skyCtx.beginPath();
-          skyCtx.arc(head.x, head.y, 4.0, 0, Math.PI * 2);
-          skyCtx.fill();
-
-          if (p.label) {
-            skyCtx.save();
-            skyCtx.font = 'bold 10px Inter, sans-serif';
-            const lblW = skyCtx.measureText(p.label).width + 12;
-            const lblH = 17;
-            const lblY = Math.max(13, Math.min(h - 13, head.y + (p.curveOffset < 0 ? -13 : 16)));
-            const lblX = Math.max(lblW / 2 + 6, Math.min(w - lblW / 2 - 6, head.x));
-            skyCtx.fillStyle = 'rgba(7, 11, 20, 0.90)';
-            skyCtx.strokeStyle = p.color;
-            skyCtx.lineWidth = 1;
-            skyCtx.beginPath();
-            skyCtx.roundRect(lblX - lblW / 2, lblY - lblH / 2, lblW, lblH, 6);
-            skyCtx.fill();
-            skyCtx.stroke();
-            skyCtx.fillStyle = p.color;
-            skyCtx.textAlign = 'center';
-            skyCtx.textBaseline = 'middle';
-            skyCtx.fillText(p.label, lblX, lblY + 0.5);
-            skyCtx.restore();
+          const steps = 14;
+          for (let s = 0; s <= steps; s++) {
+            const ts = tailT + (easeT - tailT) * (s / steps);
+            const pt = bezierPt(sA, ctrl, sB, ts);
+            if (s === 0) skyCtx.moveTo(pt.x, pt.y);
+            else skyCtx.lineTo(pt.x, pt.y);
           }
+          skyCtx.stroke();
+
+          // Halo suave + núcleo del pulso
+          const headGlow = skyCtx.createRadialGradient(head.x, head.y, 0.5, head.x, head.y, 10);
+          headGlow.addColorStop(0.0, '#ffffff');
+          headGlow.addColorStop(0.35, p.color);
+          headGlow.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+          skyCtx.fillStyle = headGlow;
+          skyCtx.beginPath();
+          skyCtx.arc(head.x, head.y, 10, 0, Math.PI * 2);
+          skyCtx.fill();
+          skyCtx.restore();
+        }
+
+        // Ondas expansivas suaves al llegar el pulso al nodo destino
+        for (let rIdx = activeRipples.length - 1; rIdx >= 0; rIdx--) {
+          const rp = activeRipples[rIdx];
+          const st = stars[rp.node];
+          rp.progress += dtSec * 2.2;
+          if (!st || rp.progress >= 1.0) {
+            activeRipples.splice(rIdx, 1);
+            continue;
+          }
+          const radius = 6 + rp.progress * 26;
+          const alpha = (1.0 - rp.progress) * 0.55;
+          skyCtx.save();
+          skyCtx.strokeStyle = rp.color;
+          skyCtx.globalAlpha = alpha;
+          skyCtx.lineWidth = 1.6 * (1.0 - rp.progress * 0.5);
+          skyCtx.beginPath();
+          skyCtx.arc(st.x, st.y, radius, 0, Math.PI * 2);
+          skyCtx.stroke();
+          skyCtx.restore();
         }
 
         stars.forEach((st, idx) => {
-          nodeFlash[idx] = Math.max(0, nodeFlash[idx] - 0.045);
+          nodeFlash[idx] = Math.max(0, nodeFlash[idx] - dtSec * 2.6);
           const pulse = 1 + 0.08 * Math.sin(time * 1.8 + idx) + 0.22 * nodeFlash[idx];
           const grad = skyCtx.createRadialGradient(st.x, st.y, 2, st.x, st.y, 28 * pulse);
           grad.addColorStop(0, st.color);
@@ -6467,12 +6579,10 @@
           const curPnl = Number(stNow.net_pnl_usdc || 0);
           if (prevPaperShares !== null) {
             if (prevPaperShares <= 0 && curShares > 0) {
-              if (window.playTradeSound) window.playTradeSound('OPEN');
               if (window.emitConstellationPacket) {
                 window.emitConstellationPacket(6, 7, `PAPER BUY ${curShares.toFixed(1)} sh`, '#10b981', 0.020);
               }
             } else if (prevPaperShares > 0 && curShares <= 0) {
-              if (window.playTradeSound) window.playTradeSound(curPnl >= prevPaperNetPnl ? 'CLOSE_WIN' : 'CLOSE_LOSS');
               if (window.emitConstellationPacket) {
                 window.emitConstellationPacket(6, 7, `PAPER SELL`, curPnl >= prevPaperNetPnl ? '#10b981' : '#ef4444', 0.020);
               }
@@ -6480,6 +6590,9 @@
           }
           prevPaperShares = curShares;
           prevPaperNetPnl = curPnl;
+          if (statePayload && (statePayload.quant_alpha || (statePayload.latest_cycle && statePayload.latest_cycle.quant_alpha))) {
+            latestQuantAlpha = statePayload.quant_alpha || statePayload.latest_cycle.quant_alpha;
+          }
           if (statePayload && statePayload.pattern_explorer && window.updatePatternExplorerUI) {
             window.updatePatternExplorerUI(statePayload.pattern_explorer);
           }
