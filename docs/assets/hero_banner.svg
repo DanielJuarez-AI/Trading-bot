@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="Laya / Polymarket AI Quantitative Trading Engine v2.1.0">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090e1a" />
+      <stop offset="55%" stop-color="#0d1526" />
+      <stop offset="100%" stop-color="#0b1220" />
+    </linearGradient>
+    <linearGradient id="pillGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="50%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="15%" cy="20%" r="45%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="glowRight" cx="85%" cy="75%" r="45%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- Card background -->
+  <rect x="2" y="2" width="1196" height="356" rx="18" fill="url(#bgGrad)" stroke="#1e293b" stroke-width="2" />
+  <rect x="2" y="2" width="1196" height="356" rx="18" fill="url(#glowLeft)" />
+  <rect x="2" y="2" width="1196" height="356" rx="18" fill="url(#glowRight)" />
+
+  <!-- Top Header -->
+  <rect x="44" y="42" width="5" height="50" rx="2.5" fill="#10b981" />
+  <text x="64" y="68" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="30" font-weight="800" letter-spacing="0.5">LAYA / POLYMARKET AI</text>
+  <text x="64" y="92" fill="#64748b" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600" letter-spacing="2.2">QUANTITATIVE 5M BINARY TRADING ENGINE · POLY-BTC-5M</text>
+
+  <!-- Version Pill -->
+  <rect x="1044" y="44" width="112" height="32" rx="7" fill="url(#pillGrad)" />
+  <text x="1100" y="65" text-anchor="middle" fill="#052e16" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="15" font-weight="800">v2.1.0</text>
+
+  <!-- Connecting Pipeline Line -->
+  <line x1="255" y1="184" x2="965" y2="184" stroke="url(#lineGrad)" stroke-width="2" stroke-opacity="0.7" />
+
+  <!-- Node 1: Network Input -->
+  <rect x="44" y="132" width="232" height="104" rx="12" fill="#0b1324" stroke="#10b981" stroke-width="1.6" />
+  <text x="64" y="159" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" letter-spacing="1.1">NETWORK INPUT</text>
+  <text x="64" y="192" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="25" font-weight="700">24 features</text>
+  <text x="64" y="217" fill="#64748b" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="500">8 causal × deltas + EMA</text>
+
+  <!-- Node 2: MLP + XGBoost Prior -->
+  <rect x="314" y="132" width="256" height="104" rx="12" fill="#0b1324" stroke="#a855f7" stroke-width="1.6" />
+  <text x="334" y="159" fill="#c084fc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" letter-spacing="1.1">MLP + XGBOOST PRIOR</text>
+  <text x="334" y="192" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="25" font-weight="700">32 / GELU</text>
+  <text x="334" y="217" fill="#64748b" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="500">Actor-Critic + Platt Calib.</text>
+
+  <!-- Node 3: Quant Alpha + CIO -->
+  <rect x="608" y="132" width="268" height="104" rx="12" fill="#0b1324" stroke="#6366f1" stroke-width="1.6" />
+  <text x="628" y="159" fill="#818cf8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" letter-spacing="1.1">QUANT ALPHA + CIO</text>
+  <text x="628" y="192" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="24" font-weight="700">BS N(d2) · Qwen3</text>
+  <text x="628" y="217" fill="#64748b" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="500">4 Playbooks · Strict JSON</text>
+
+  <!-- Node 4: Risk & Paper Broker -->
+  <rect x="914" y="132" width="242" height="104" rx="12" fill="#0b1324" stroke="#38bdf8" stroke-width="1.6" />
+  <text x="934" y="159" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" letter-spacing="1.1">RISK &amp; PAPER BROKER</text>
+  <text x="934" y="192" fill="#f8fafc" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="24" font-weight="700">Bracket / OCO</text>
+  <text x="934" y="217" fill="#64748b" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="500">Quarter-Kelly · SHA-256</text>
+
+  <!-- Bottom Technical Strip -->
+  <text x="44" y="284" fill="#f59e0b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1">BLACK-SCHOLES N(d2) · VWAP · ATR14 · RSI7 · STOIKOV MICROPRICE · OFI 15S · OBI</text>
+  <text x="44" y="314" fill="#64748b" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="500">Quarter-Kelly sizing / Win Rate · Expectancy · Profit Factor · Sharpe · Sortino · Calmar / 100% Paper Mode</text>
+  <text x="1156" y="314" text-anchor="end" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" font-weight="600">Python 3.12 · NumPy · XGBoost · Ollama · SQLite WAL</text>
+</svg>
