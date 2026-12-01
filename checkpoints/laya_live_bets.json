@@ -1,125 +1,14 @@
 {
-  "bankroll_usd": 1025.99,
-  "active_bet": {
-    "bet_id": "LIVE-005",
-    "market": "Will Bitcoin dip to $55,000 by December 31, 2026?",
-    "opened_at": "14:05:42",
-    "opened_ts": 1796155542.059148,
-    "duration_sec": 300,
-    "remaining_sec": 300,
-    "entry_btc_price": 60540.87,
-    "current_btc_price": 60540.87,
-    "entry_ask_price": 0.449,
-    "current_bid_price": 0.449,
-    "shares": 188.66,
-    "fee_usd": 0.07,
-    "market_value_usd": 84.71,
-    "entry_poly_prob_pct": 44.9,
-    "current_poly_prob_pct": 44.9,
-    "laya_prob_pct": 46.91,
-    "confidence_pct": 88.2,
-    "target_vol_pct": 0.1109,
-    "current_vol_pct": 0.1605,
-    "kelly_pct": 8.0,
-    "stake_usd": 84.71,
-    "floating_roi_pct": 0.0,
-    "floating_pnl_usd": -0.07,
-    "is_winning_now": true,
-    "trigger": "AUTO_AGENTES_RL"
-  },
-  "live_trades_log": [
-    {
-      "bet_id": "LIVE-001",
-      "opened_at": "16:20:04",
-      "closed_at": "16:25:59",
-      "entry_btc": 59209.38,
-      "exit_btc": 59029.08,
-      "target_vol_pct": 0.1423,
-      "realized_vol_pct": 0.2537,
-      "confidence_pct": 92.2,
-      "kelly_pct": 8.0,
-      "stake_usd": 81.74,
-      "outcome": "GANADA",
-      "roi_pct": 24.87,
-      "pnl_usd": 20.33,
-      "bankroll_after_usd": 1020.33,
-      "trigger": "AUTO_AGENTES_RL"
-    },
-    {
-      "bet_id": "LIVE-002",
-      "opened_at": "16:25:59",
-      "closed_at": "13:44:01",
-      "entry_btc": 59029.08,
-      "exit_btc": 60784.7,
-      "target_vol_pct": 0.1423,
-      "realized_vol_pct": 0.0783,
-      "confidence_pct": 81.9,
-      "kelly_pct": 8.0,
-      "stake_usd": 82.78,
-      "outcome": "PERDIDA",
-      "roi_pct": -8.05,
-      "pnl_usd": -6.66,
-      "bankroll_after_usd": 1013.67,
-      "trigger": "AUTO_AGENTES_RL"
-    },
-    {
-      "bet_id": "LIVE-003",
-      "opened_at": "14:00:25",
-      "closed_at": "14:00:38",
-      "entry_btc": 60660.9,
-      "exit_btc": 60660.9,
-      "target_vol_pct": 0.1109,
-      "realized_vol_pct": 0.0574,
-      "confidence_pct": 11.8,
-      "kelly_pct": 5.5,
-      "stake_usd": 55.75,
-      "outcome": "PERDIDA",
-      "roi_pct": -8.23,
-      "pnl_usd": -4.59,
-      "bankroll_after_usd": 1009.08,
-      "trigger": "MANUAL_USUARIO"
-    },
-    {
-      "bet_id": "LIVE-004",
-      "opened_at": "14:05:31",
-      "closed_at": "14:05:42",
-      "entry_btc": 60540.87,
-      "exit_btc": 60540.87,
-      "target_vol_pct": 0.1109,
-      "realized_vol_pct": 0.1605,
-      "confidence_pct": 88.2,
-      "kelly_pct": 8.0,
-      "stake_usd": 83.78,
-      "outcome": "GANADA",
-      "roi_pct": 20.18,
-      "pnl_usd": 16.91,
-      "bankroll_after_usd": 1025.99,
-      "trigger": "AUTO_AGENTES_RL"
-    }
-  ],
+  "bankroll_usd": 1000.0,
+  "active_bet": null,
+  "live_trades_log": [],
   "equity_history": [
     {
-      "time": "16:15:13",
+      "time": "14:09:28",
       "bankroll": 1000.0
-    },
-    {
-      "time": "16:25:59",
-      "bankroll": 1020.33
-    },
-    {
-      "time": "13:44:01",
-      "bankroll": 1013.67
-    },
-    {
-      "time": "14:00:38",
-      "bankroll": 1009.08
-    },
-    {
-      "time": "14:05:42",
-      "bankroll": 1025.99
     }
   ],
-  "wins": 2,
-  "losses": 2,
-  "bet_counter": 5
+  "wins": 0,
+  "losses": 0,
+  "bet_counter": 0
 }
