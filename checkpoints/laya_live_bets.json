@@ -1,40 +1,57 @@
 {
-  "bankroll_usd": 1000.0,
-  "active_bet": {
-    "bet_id": "LIVE-001",
-    "market": "Will Bitcoin dip to $50,000 by December 31, 2026?",
-    "opened_at": "16:20:04",
-    "opened_ts": 1796077204.1259067,
-    "duration_sec": 300,
-    "remaining_sec": 300,
-    "entry_btc_price": 59209.38,
-    "current_btc_price": 59209.38,
-    "entry_ask_price": 0.3386,
-    "current_bid_price": 0.3386,
-    "shares": 241.41,
-    "fee_usd": 0.07,
-    "market_value_usd": 81.74,
-    "entry_poly_prob_pct": 33.86,
-    "current_poly_prob_pct": 33.86,
-    "laya_prob_pct": 36.67,
-    "confidence_pct": 92.2,
-    "target_vol_pct": 0.1423,
-    "current_vol_pct": 0.3436,
-    "kelly_pct": 8.0,
-    "stake_usd": 81.74,
-    "floating_roi_pct": 0.0,
-    "floating_pnl_usd": -0.07,
-    "is_winning_now": true,
-    "trigger": "AUTO_AGENTES_RL"
-  },
-  "live_trades_log": [],
+  "bankroll_usd": 1013.67,
+  "active_bet": null,
+  "live_trades_log": [
+    {
+      "bet_id": "LIVE-001",
+      "opened_at": "16:20:04",
+      "closed_at": "16:25:59",
+      "entry_btc": 59209.38,
+      "exit_btc": 59029.08,
+      "target_vol_pct": 0.1423,
+      "realized_vol_pct": 0.2537,
+      "confidence_pct": 92.2,
+      "kelly_pct": 8.0,
+      "stake_usd": 81.74,
+      "outcome": "GANADA",
+      "roi_pct": 24.87,
+      "pnl_usd": 20.33,
+      "bankroll_after_usd": 1020.33,
+      "trigger": "AUTO_AGENTES_RL"
+    },
+    {
+      "bet_id": "LIVE-002",
+      "opened_at": "16:25:59",
+      "closed_at": "13:44:01",
+      "entry_btc": 59029.08,
+      "exit_btc": 60784.7,
+      "target_vol_pct": 0.1423,
+      "realized_vol_pct": 0.0783,
+      "confidence_pct": 81.9,
+      "kelly_pct": 8.0,
+      "stake_usd": 82.78,
+      "outcome": "PERDIDA",
+      "roi_pct": -8.05,
+      "pnl_usd": -6.66,
+      "bankroll_after_usd": 1013.67,
+      "trigger": "AUTO_AGENTES_RL"
+    }
+  ],
   "equity_history": [
     {
       "time": "16:15:13",
       "bankroll": 1000.0
+    },
+    {
+      "time": "16:25:59",
+      "bankroll": 1020.33
+    },
+    {
+      "time": "13:44:01",
+      "bankroll": 1013.67
     }
   ],
-  "wins": 0,
-  "losses": 0,
-  "bet_counter": 1
+  "wins": 1,
+  "losses": 1,
+  "bet_counter": 2
 }
