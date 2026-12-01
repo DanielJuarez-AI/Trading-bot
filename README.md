@@ -104,20 +104,6 @@ Diagramas detallados de capas y secuencia completa en **[`docs/ARQUITECTURA_Y_FL
 | `POST /api/final_agent/llm_gateway` | `X-API-Key` | Gateway privado autenticado hacia Ollama local (rechaza claves inválidas con `HTTP 401`) |
 | `POST /api/final_agent/real_order_block` | Pública | Rechaza explícitamente órdenes reales (`REAL_ORDER_BLOCKED`) |
 
----
-
-## ✅ Lista de Verificación Pre-Entrega (8 / 8)
-
-- [x] Las claves no aparecen en el repositorio ni en el navegador (`.env` en `.gitignore`, `.env.example` limpio, validado en `test_02` y CI)
-- [x] La app rechaza el endpoint real (`allow_real_polymarket_orders=false`, `REAL_ORDER_BLOCKED`, validado en `test_03` y CI)
-- [x] Ninguna decisión usa la vela en curso ni datos futuros (`open_candle_discarded`, `no_lookahead_verified=true`, validado en `test_03`, `test_16`, `test_22`, `test_23`)
-- [x] Toda operación tiene SL, TP, tiempo máximo y tamaño calculado antes de entrar (`build_bracket_order_plan` sellado en `TRADE_PLAN`, validado en `test_21`)
-- [x] Las métricas incluyen comisiones y deslizamiento (`compute_financial_metrics`, `paper_trading_sim.py`, `model_evaluation.py`, validado en `test_21`, `test_22`)
-- [x] El modelo supera a una línea base fuera de muestra (`beats_baseline_oos=true` en `model_evaluation.py --check`, validado en `test_22`)
-- [x] La IA no puede enviar órdenes ni saltar el riesgo (`DeterministicRiskEngine`, `llm_can_modify_risk_limits=false`, validado en `test_05`, `test_06`)
-- [x] Cada decisión se puede reconstruir desde la bitácora (`reconstruct_decision_trace` + cadena SHA-256 `verify_audit_chain`, validado en `test_20`)
-
----
 
 ## 🧪 Comandos de Verificación
 
