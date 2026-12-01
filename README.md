@@ -18,7 +18,14 @@ Plataforma cuantitativa de trading algorítmico asistido por IA para mercados bi
 
 El núcleo del sistema reside en [`server.py`](./server.py), [`polymarket_final_agent.py`](./polymarket_final_agent.py), [`quant_strategies.py`](./quant_strategies.py) y [`index.html`](./index.html). Incluye un pipeline Walk-Forward reproducible ([`model_evaluation.py`](./model_evaluation.py)) para validar fuera de muestra sin fuga de futuro, y opera en modo **100% Paper Trading** con bloqueo estricto de órdenes reales (`allow_real_polymarket_orders=false`).
 
-![Laya Polymarket AI Dashboard](./docs/assets/dashboard_preview.jpg)
+![Laya Polymarket AI Dashboard](./docs/assets/dashboard_live.png)
+
+### 📸 Vista del Modelo Funcionando en Vivo (Web Dashboard)
+
+| Velas 5m OHLCV, Patrones y Dictamen CIO | Constelación Fluida de 8 Nodos y Telemetría Real |
+| :---: | :---: |
+| ![Velas 5m OHLCV, Explorador de Patrones y Dictamen CIO](./docs/assets/model_ohlcv_patterns.png) | ![Constelación de Arquitectura Completa con Pulsos Fluidos](./docs/assets/cio_constellation_audit.png) |
+| *Explorador de Patrones (Wilson), 48 velas cerradas 5m + EMA9, Dictamen `qwen3:4b` y sello SHA-256 (`Íntegra`).* | *Pulsos de flujo en vivo entre Oráculos, `MLP-Lags24 + XGBoost`, Scouts Laya, CIO Qwen, Riesgo CLOB y SQLite WAL.* |
 
 ---
 
